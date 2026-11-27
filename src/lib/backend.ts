@@ -456,7 +456,7 @@ export async function recordConsentRemote(termsVersion: string, privacyVersion: 
   if (error) throw error;
 }
 
-export type DeleteResult = { ok: true; stripe: 'redaction_requested' | 'none' };
+export type DeleteResult = { ok: true; stripe: 'redaction_requested' | 'none'; sessions?: number };
 
 /**
  * Deletes the signed-in account on the server. The server checks the password again (re-authentication) and the typed

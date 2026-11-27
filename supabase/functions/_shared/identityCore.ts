@@ -151,6 +151,7 @@ export const captureFor = (test: boolean): Capture => (test ? 'any' : 'live');
 export function sessionParams(userId: string, capture: Capture = 'live'): URLSearchParams {
   const p = new URLSearchParams({
     type: 'document',
+    client_reference_id: userId, // lets delete-account list every session of this account on Stripe's side
     'metadata[user_id]': userId,
     'metadata[capture]': capture,
     'options[document][require_matching_selfie]': 'true',

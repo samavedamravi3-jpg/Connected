@@ -1,21 +1,23 @@
-// Edge function: delete the signed-in account. POST { password, confirm: 'DELETE' }  -> { ok: true, stripe }
+// Edge function: delete the signed-in account. POST { password, confirm: 'DELETE' }  -> { ok: true, stripe, sessions }
 //
-// Order matters: (1) verify the token, (2) re-authenticate with the password, (3) ask Stripe to redact the ID check,
-// (4) remove photos, (5) de-identify the audit log, (6) delete the auth user (every table cascades from it).
-// If a verified ID check can't be redacted we stop BEFORE deleting anything, so the user can retry and the data is never
-// orphaned at Stripe. Nothing here logs the email, password or Stripe ids.
-// Deploy (after review):  supabase functions deploy delete-account --project-ref <ref>   (gateway JWT check ON)
+// (1) verify the token, (2) re-authenticate with the password, (3) hand off to deleteCore: redact EVERY Stripe session
+// tied to the account, remove photos, de-identify the audit log, delete the auth user (every table cascades from it).
+// Any failed step stops BEFORE the account is removed so the user can retry; see _shared/deleteCore.ts.
+// Nothing here logs the email, password or Stripe ids.
+// Deploy (after review):  supabase functions deploy delete-account --project-ref <ref>   (config.toml sets verify_jwt = true)
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { deleteAccountCore, type DeleteDeps, type StripeSessionInfo } from '../_shared/deleteCore.ts';
 
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const STRIPE = 'https://api.stripe.com/v1/identity/verification_sessions';
+const auth = () => ({ Authorization: `Bearer ${Deno.env.get('STRIPE_SECRET_KEY')}` });
 
-async function redact(sessionId: string): Promise<number> {
+async function call(url: string, method: 'GET' | 'POST'): Promise<{ status: number; body: unknown }> {
   try {
-    const res = await fetch(`${STRIPE}/${encodeURIComponent(sessionId)}/redact`, { method: 'POST', headers: { Authorization: `Bearer ${Deno.env.get('STRIPE_SECRET_KEY')}` } });
-    return res.status;
+    const res = await fetch(url, { method, headers: auth() });
+    return { status: res.status, body: res.ok ? await res.json() : null }; // never keep Stripe's error body: it can echo the session
   } catch {
-    return 0;
+    return { status: 0, body: null };
   }
 }
 
@@ -44,25 +46,41 @@ Deno.serve(async (req) => {
   const { error: authErr } = await probe.auth.signInWithPassword({ email: me.user.email, password });
   if (authErr) return json(authErr.status === 429 ? 429 : 403, { error: authErr.status === 429 ? 'rate_limited' : 'wrong_password' });
 
-  // Stripe: redact the verification session (removes what Stripe collected; Stripe says up to 4 days).
-  const { data: idv } = await admin.from('id_verifications').select('session_id, status').eq('user_id', uid).maybeSingle();
-  let stripeResult: 'redaction_requested' | 'none' = 'none';
-  if (idv?.session_id) {
-    let code = await redact(idv.session_id);
-    if (code === 0 || code >= 500) code = await redact(idv.session_id); // one retry
-    const ok = (code >= 200 && code < 300) || code === 404; // 404: Stripe has no such session
-    if (ok) stripeResult = 'redaction_requested';
-    else if (idv.status === 'verified') return json(502, { error: 'stripe_failed' }); // keep the account so it can be retried
-  }
-
-  // Photos (private bucket). Missing files are not an error.
-  await admin.storage.from('profile-photos').remove([`${uid}/avatar.jpg`, `${uid}/thumb.jpg`]);
-
-  // The audit log has no foreign key: remove the person's id from it and keep the action itself.
-  await admin.from('audit_log').update({ actor: null }).eq('actor', uid);
-  await admin.from('audit_log').update({ subject: 'deleted-user' }).like('subject', `%${uid}%`);
-
-  const { error: delErr } = await admin.auth.admin.deleteUser(uid);
-  if (delErr) return json(500, { error: 'delete_failed' });
-  return json(200, { ok: true, stripe: stripeResult });
+  const deps: DeleteDeps = {
+    stripe: {
+      get: async (id) => {
+        const r = await call(`${STRIPE}/${encodeURIComponent(id)}`, 'GET');
+        return { status: r.status, session: (r.body as StripeSessionInfo | null) ?? null };
+      },
+      redact: async (id) => (await call(`${STRIPE}/${encodeURIComponent(id)}/redact`, 'POST')).status,
+      list: async ({ clientReferenceId, startingAfter }) => {
+        const q = new URLSearchParams({ limit: '100' });
+        if (clientReferenceId) q.set('client_reference_id', clientReferenceId);
+        if (startingAfter) q.set('starting_after', startingAfter);
+        const r = await call(`${STRIPE}?${q}`, 'GET');
+        const b = r.body as { data?: StripeSessionInfo[]; has_more?: boolean } | null;
+        return { status: r.status, data: b?.data ?? [], hasMore: b?.has_more === true };
+      },
+    },
+    db: {
+      currentSession: async (u) => {
+        const { data, error } = await admin.from('id_verifications').select('session_id').eq('user_id', u).maybeSingle();
+        return { error: !!error, sessionId: data?.session_id ?? null };
+      },
+      historySessions: async (u) => {
+        const { data, error } = await admin.from('id_verification_sessions').select('session_id').eq('user_id', u);
+        return { error: !!error, ids: (data ?? []).map((r: { session_id: string }) => r.session_id) };
+      },
+      removePhotos: async (u) => !(await admin.storage.from('profile-photos').remove([`${u}/avatar.jpg`, `${u}/thumb.jpg`])).error, // missing files are not an error
+      deidentifyAudit: async (u) => {
+        // The audit log has no foreign key: remove the person's id and keep the action itself.
+        const a = await admin.from('audit_log').update({ actor: null }).eq('actor', u);
+        const s = await admin.from('audit_log').update({ subject: 'deleted-user' }).like('subject', `%${u}%`);
+        return !a.error && !s.error;
+      },
+      deleteUser: async (u) => !(await admin.auth.admin.deleteUser(u)).error,
+    },
+  };
+  const r = await deleteAccountCore(deps, uid);
+  return json(r.status, r.body);
 });

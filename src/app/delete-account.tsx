@@ -10,6 +10,11 @@ const MESSAGES: Record<string, string> = {
   wrong_password: 'That password isn’t right.',
   confirm: 'Type DELETE to confirm.',
   rate_limited: 'Too many tries. Wait a few minutes and try again.',
+  stripe_failed: 'We couldn’t finish removing your ID check yet, so nothing was deleted. Try again in a few minutes.',
+  stripe_incomplete: 'We couldn’t confirm all of your ID checks yet, so nothing was deleted. Try again in a few minutes.',
+  photos_failed: 'We couldn’t remove your photos yet, so your account is still here. Try again.',
+  audit_failed: 'Something went wrong while removing your records, so your account is still here. Try again.',
+  db_error: 'Something went wrong on our side, so nothing was deleted. Try again.',
 };
 
 /** Re-authenticates with the password, requires a typed confirmation, then deletes server-side. */
