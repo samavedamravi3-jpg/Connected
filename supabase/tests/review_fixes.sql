@@ -47,7 +47,7 @@ grant execute on function pg_temp.denied(text, text, text) to anon, authenticate
 -- ---------------------------------------------------------------------------------------------------------------
 do $$
 declare t text; p text; r record;
-  callable text[] := array['is_blocked', 'has_connection', 'is_participant', 'is_real_member', 'hidden_event_ids', 'set_nearby_alert_prefs',
+  callable text[] := array['is_blocked', 'record_consent', 'has_connection', 'is_participant', 'is_real_member', 'hidden_event_ids', 'set_nearby_alert_prefs',
                            'alert_candidates', 'set_my_area', 'my_profile', 'nearby_profiles_rate'];
 begin
   foreach t in array array['alert_rate', 'rate_log', 'audit_log', 'account_signals', 'moderation_events', 'area_checkins', 'app_config'] loop

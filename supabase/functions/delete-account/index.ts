@@ -6,11 +6,16 @@
 // Nothing here logs the email, password or Stripe ids.
 // Deploy (after review):  supabase functions deploy delete-account --project-ref <ref>   (config.toml sets verify_jwt = true)
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { deleteAccountCore, type DeleteDeps, type StripeSessionInfo } from '../_shared/deleteCore.ts';
+import { deleteAccountCore, parseList, parseSession, type DeleteDeps, type StripeMode } from '../_shared/deleteCore.ts';
 
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const STRIPE = 'https://api.stripe.com/v1/identity/verification_sessions';
 const auth = () => ({ Authorization: `Bearer ${Deno.env.get('STRIPE_SECRET_KEY')}` });
+
+const keyMode = (): StripeMode => {
+  const k = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
+  return /^(sk|rk)_live_/.test(k) ? 'live' : /^(sk|rk)_test_/.test(k) ? 'test' : 'unknown';
+};
 
 async function call(url: string, method: 'GET' | 'POST'): Promise<{ status: number; body: unknown }> {
   try {
@@ -48,9 +53,10 @@ Deno.serve(async (req) => {
 
   const deps: DeleteDeps = {
     stripe: {
+      mode: keyMode(),
       get: async (id) => {
         const r = await call(`${STRIPE}/${encodeURIComponent(id)}`, 'GET');
-        return { status: r.status, session: (r.body as StripeSessionInfo | null) ?? null };
+        return { status: r.status, session: parseSession(r.body) }; // malformed 2xx -> null -> the core stops
       },
       redact: async (id) => (await call(`${STRIPE}/${encodeURIComponent(id)}/redact`, 'POST')).status,
       list: async ({ clientReferenceId, startingAfter }) => {
@@ -58,18 +64,19 @@ Deno.serve(async (req) => {
         if (clientReferenceId) q.set('client_reference_id', clientReferenceId);
         if (startingAfter) q.set('starting_after', startingAfter);
         const r = await call(`${STRIPE}?${q}`, 'GET');
-        const b = r.body as { data?: StripeSessionInfo[]; has_more?: boolean } | null;
-        return { status: r.status, data: b?.data ?? [], hasMore: b?.has_more === true };
+        const b = r.status >= 200 && r.status < 300 ? parseList(r.body) : null;
+        if (!b) return { status: r.status >= 200 && r.status < 300 ? 0 : r.status, data: [], hasMore: false }; // malformed 2xx counts as a failed page
+        return { status: r.status, data: b.data, hasMore: b.hasMore };
       },
     },
     db: {
       currentSession: async (u) => {
-        const { data, error } = await admin.from('id_verifications').select('session_id').eq('user_id', u).maybeSingle();
-        return { error: !!error, sessionId: data?.session_id ?? null };
+        const { data, error } = await admin.from('id_verifications').select('session_id, livemode').eq('user_id', u).maybeSingle();
+        return { error: !!error, sessionId: data?.session_id ?? null, livemode: typeof data?.livemode === 'boolean' ? data.livemode : null };
       },
       historySessions: async (u) => {
-        const { data, error } = await admin.from('id_verification_sessions').select('session_id').eq('user_id', u);
-        return { error: !!error, ids: (data ?? []).map((r: { session_id: string }) => r.session_id) };
+        const { data, error } = await admin.from('id_verification_sessions').select('session_id, livemode').eq('user_id', u);
+        return { error: !!error, rows: (data ?? []).map((r: { session_id: string; livemode: boolean }) => ({ id: r.session_id, livemode: r.livemode === true })) };
       },
       removePhotos: async (u) => !(await admin.storage.from('profile-photos').remove([`${u}/avatar.jpg`, `${u}/thumb.jpg`])).error, // missing files are not an error
       deidentifyAudit: async (u) => {

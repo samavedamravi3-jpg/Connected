@@ -1493,6 +1493,7 @@ create table if not exists public.consents (
 );
 alter table public.consents enable row level security;
 revoke all on public.consents from anon, authenticated;
+drop policy if exists consents_read_own on public.consents;
 create policy consents_read_own on public.consents for select to authenticated using (user_id = auth.uid());
 grant select on public.consents to authenticated;
 
