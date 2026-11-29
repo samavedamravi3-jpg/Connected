@@ -376,7 +376,7 @@ export default function MapScreen() {
       ]);
     }
     if (visible) {
-      return Alert.alert(`Visible in ${visibleArea}`, 'People nearby see your rough area (about 1 km), never your exact location.', [
+      return Alert.alert(`Visible in ${visibleArea}`, 'People nearby see only your rough area (about 1 km).', [
         { text: 'Keep visible', style: 'cancel' },
         { text: 'Pause visibility', style: 'destructive', onPress: () => app.setPrefs({ discoverable: false }) },
       ]);
@@ -969,7 +969,7 @@ export default function MapScreen() {
                       ) : null}
                     </View>
                     <View style={styles.contactRight}>
-                      <Text style={styles.dist}>{p.distanceMi < 10 ? p.distanceMi.toFixed(1) : Math.round(p.distanceMi)} mi</Text>
+                      <Text style={styles.dist}>{approxDistance(p.distanceMi)}</Text>
                       <Text style={styles.travel}>{travelTime(p.distanceMi)}</Text>
                       {door ? <Text style={styles.doorText}>Open Door</Text> : isFreeToday(p) ? <Text style={styles.freeText}>Free today</Text> : null}
                     </View>

@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { PRODUCT_LINE } from '@/lib/invite';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line } from 'react-native-svg';
 import { AuthForm } from '@/components/AuthForm';
@@ -393,13 +394,22 @@ export default function Onboarding() {
             <View style={styles.notice}>
               <Ionicons name="navigate-circle-outline" size={22} color={C.accent} />
               <Text style={[T.body, { flex: 1, fontSize: 15, lineHeight: 21 }]}>
-                We use your location once, while the app is open, to center the map. It&apos;s never tracked in the background, and nobody sees where you are.
+                Your phone&apos;s precise location is read only while the app is open, to center the map and work out who is nearby. We don&apos;t track you in the background. Other members only ever see your rough area (about 1 km), never your exact spot.
               </Text>
             </View>
             <View style={{ gap: S.sm }}>
               <Label>When you meet someone, share</Label>
               <OptionCard icon="location-outline" title="My neighborhood" hint="Like “South End”. Never your address." selected={prefs.shareMode === 'area'} onPress={() => setPrefs({ shareMode: 'area' })} />
               <OptionCard icon="business-outline" title="Only a public meeting place" hint="A library, café or campus spot you pick together." selected={prefs.shareMode === 'public'} onPress={() => setPrefs({ shareMode: 'public' })} />
+            </View>
+            <View style={styles.notice}>
+              <Ionicons name="shield-half-outline" size={22} color={C.accent} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={T.label}>Staying safe</Text>
+                {['Chat opens only after both of you accept a connection.', 'Meet in a public place the first time, and tell a friend where you’re going.', 'Report or block anyone from their profile or a chat. Reports go to the Connected team.', 'ID and email badges show a check was done. They don’t guarantee anyone’s behavior.'].map((x) => (
+                  <Text key={x} style={T.small}>{'•'}  {x}</Text>
+                ))}
+              </View>
             </View>
             <View style={styles.switchRow}>
               <View style={{ flex: 1, gap: 2 }}>
@@ -496,6 +506,7 @@ function Welcome({ onStart, onSample, onSignIn }: { onStart: () => void; onSampl
       <ScrollView style={styles.sheet} contentContainerStyle={{ padding: S.xl, paddingBottom: insets.bottom + S.xl, gap: S.xl }}>
         <View style={{ gap: S.md }}>
           <Text style={[T.title, { fontSize: 30, lineHeight: 36 }]} accessibilityRole="header">Find the right people around you.</Text>
+          <Text style={[T.label, { fontSize: 16 }]}>{PRODUCT_LINE}</Text>
           <Text style={[T.muted, { fontSize: 16, lineHeight: 24 }]}>
             Not everyone has a parent, professor or old boss to call for career advice. Connected shows you people nearby who&apos;ve offered to help, and makes the first message easier.
           </Text>

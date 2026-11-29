@@ -200,7 +200,7 @@ export default function PersonScreen() {
             </Animated.View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text style={styles.name} accessibilityRole="header">{p.name}</Text>
-              {p.idVerified ? <IdBadge size={20} /> : p.verified ? <VerifiedBadge size={20} /> : null}
+              {p.idVerified ? <IdBadge size={20} /> : null}{p.verified ? <VerifiedBadge size={20} /> : null}
             </View>
             <Text style={styles.role}>{p.role}{p.org ? ` · ${p.org}` : ''}</Text>
             <Text style={styles.place}>{p.areaName}{p.isDemo ? ' · Demo profile' : ''}</Text>
