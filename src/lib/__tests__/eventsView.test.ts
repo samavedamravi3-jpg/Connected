@@ -33,3 +33,10 @@ test('unlocked empty states keep their meaning', () => {
   assert.equal(v({ shown: 0 }), 'noMatch');
   assert.equal(v({ saved: true, shown: 0 }), 'savedEmpty');
 });
+
+test('no area chosen: ask for one before anything else (except saved)', () => {
+  const base = { locked: false, withDemo: false, saved: false, savedCount: 0, savedHidden: 0, loaded: false, failed: false, shown: 0, liveCount: 0 };
+  assert.equal(eventsView({ ...base, needsArea: true }), 'needsArea');
+  assert.equal(eventsView({ ...base, needsArea: true, saved: true }), 'loading'); // the saved list is not blocked by the missing area
+  assert.equal(eventsView({ ...base, needsArea: false }), 'loading');
+});

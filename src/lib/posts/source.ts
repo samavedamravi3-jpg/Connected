@@ -6,6 +6,7 @@
  */
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
 import { buildDemoPosts } from '@/data/demoPosts';
 import type { Area, LatLng } from '@/data/types';
 import { isDiscoverable, type CloseReason, type Draft, type NearbyPost, type PostAuthor, type RadiusMi } from './model';
@@ -28,7 +29,7 @@ export interface PostsSource {
 }
 
 const started = Date.now();
-const demo = buildDemoPosts(started);
+const demo: NearbyPost[] = DEMO_ALLOWED ? buildDemoPosts(started) : []; // sample people and places never ship in preview or production
 
 /** Re-encodes the photo: strips EXIF (camera details and GPS), caps the size, keeps proportions. */
 async function prepareImage(uri: string): Promise<{ uri: string; width: number; height: number }> {

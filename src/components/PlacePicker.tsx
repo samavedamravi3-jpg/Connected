@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Location from 'expo-location';
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, TextInput } from 'react-native';
 import { searchPlaces, placeLabel } from '@/data/usPlaces';
 import type { LatLng } from '@/data/types';
 import { R, S, T, C, alpha } from '@/theme';
@@ -47,7 +47,7 @@ export function PlacePicker({ visible, onClose, onPick, onNearMe }: {
               <Ionicons name="search" size={18} color={C.accent} /><Text style={T.body}>{busy ? 'Looking…' : `Search the map for “${q.trim()}”`}</Text>
             </Pressable>
           ) : null}
-          {miss ? <Text style={T.small}>Couldn't find that place. Try a nearby larger city.</Text> : null}
+          {miss ? <Text style={T.small}>Couldn’t find that place. Try a nearby larger city.</Text> : null}
         </Pressable>
       </Pressable>
     </Modal>

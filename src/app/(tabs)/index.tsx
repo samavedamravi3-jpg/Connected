@@ -234,13 +234,14 @@ export default function MapScreen() {
   useEffect(() => {
     if (!showEvents && !app.nearbyAlerts) return;
     let alive = true;
-    dataSource.listEvents({ withDemo: true }).then((r) => alive && setAllEvents(r.events.filter((e) => e.end > Date.now()))).catch(() => {});
+    if (!located) return;
+    dataSource.listEvents({ withDemo: true, where: { center: searchCenter, radiusMi: POOL_RADIUS_MI } }).then((r) => alive && setAllEvents(r.events.filter((e) => e.end > Date.now()))).catch(() => {});
     return () => { alive = false; };
-  }, [showEvents, app.nearbyAlerts]);
+  }, [showEvents, app.nearbyAlerts, located, searchCenter]);
   const { eventHidden } = app;
   const locked = app.memberLocked;
   // Live events are a real-member area; demo events stay available to everyone.
-  const visibleEvents = useMemo(() => allEvents.filter((e) => !eventHidden(e) && (e.isDemo || !locked)), [allEvents, eventHidden, locked]);
+  const visibleEvents = useMemo(() => allEvents.filter((e) => e.coordKnown !== false && !eventHidden(e) && (e.isDemo || !locked)), [allEvents, eventHidden, locked]);
   const mapEvents = useMemo(
     () => sortMyFieldFirst(showEvents ? visibleEvents.filter((e) => !e.online && distanceMi(origin, e.coord) <= filters.distanceMi) : [], prefs.field),
     [showEvents, visibleEvents, origin, filters.distanceMi, prefs.field],
@@ -477,6 +478,7 @@ export default function MapScreen() {
   // A saved area finishes loading after first render: adopt it once, unless an area is already in use.
   useEffect(() => {
     if (located || !app.here) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocated(true);
     setSearchCenter(app.here.coord);
     setMapCenter(app.here.coord);

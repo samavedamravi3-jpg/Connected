@@ -5,7 +5,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MemberLock } from '@/components/MemberLock';
 import { Avatar } from '@/components/ui';
-import { CHARLOTTE_CENTER, FIELDS } from '@/data/options';
+import { FIELDS } from '@/data/options';
 import { dataSource, type SearchHit } from '@/data/source';
 import { approxDistance, distanceMi } from '@/lib/geo';
 import { BLOCKED_MESSAGE, checkText } from '@/lib/moderation';
@@ -20,8 +20,8 @@ export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
   const [result, setResult] = useState<{ q: string; hits: SearchHit[] } | null>(null);
-  const origin = app.here?.coord ?? CHARLOTTE_CENTER;
-  const from = app.here?.isGps ? 'away' : `from ${app.here?.label ?? 'Charlotte'}`;
+  const origin = app.here?.coord ?? null; // unknown location: no distances shown, never a default city
+  const from = app.here?.isGps ? 'away' : app.here ? `from ${app.here.label}` : '';
 
   useEffect(() => {
     let alive = true;
@@ -118,11 +118,11 @@ export default function SearchScreen() {
             )
           }
           renderItem={({ item: { person: p, matched } }) => {
-            const d = distanceMi(origin, p.coord);
+            const d = origin && !p.areaHidden ? distanceMi(origin, p.coord) : null;
             const strong = matchStrength(p, app.prefs) === 'strong';
             return (
               <Pressable
-                onPress={() => router.push({ pathname: '/person/[id]', params: { id: p.id, d: String(d), from } })}
+                onPress={() => router.push({ pathname: '/person/[id]', params: { id: p.id, d: d === null ? '' : String(d), from } })}
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.row, pressed && { backgroundColor: C.bg2 }]}
               >
@@ -135,7 +135,7 @@ export default function SearchScreen() {
                   <Text style={T.small} numberOfLines={1}>{p.role} · {p.org}</Text>
                   <Text style={styles.matched} numberOfLines={1}>Matched: {matched.slice(0, 3).join(', ')}</Text>
                 </View>
-                <Text style={styles.dist}>{p.areaHidden ? 'Public places' : approxDistance(d).replace('about ', '')}</Text>
+                <Text style={styles.dist}>{p.areaHidden ? 'Public places' : d === null ? '' : approxDistance(d).replace('about ', '')}</Text>
               </Pressable>
             );
           }}

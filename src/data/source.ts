@@ -5,7 +5,7 @@
  */
 import { fetchNearby, fetchPeopleByIds, fetchVisible } from '@/lib/backend';
 import { distanceMi } from '@/lib/geo';
-import { fetchLiveEvents, getLiveEvent } from '@/lib/liveEvents';
+import { fetchLiveEvents, getLiveEvent, type Where } from '@/lib/liveEvents';
 import { buildDemoEvents, buildDemoPeople } from './demo';
 import { CHALLENGES, FIELDS, FOODS } from './options';
 import type { CommunityEvent, LatLng, NearbyPerson, Person } from './types';
@@ -27,7 +27,7 @@ export interface DataSource {
   /** Like getPerson, but loads a real person from the backend when needed. */
   fetchPerson(id: string): Promise<Person | undefined>;
   /** Real live events (Meetup, Devpost) plus demo events when `withDemo` is on. */
-  listEvents(opts?: { withDemo?: boolean; force?: boolean }): Promise<EventsResult>;
+  listEvents(opts?: { withDemo?: boolean; force?: boolean; where?: Where }): Promise<EventsResult>;
   getEvent(id: string): CommunityEvent | undefined;
 }
 
@@ -163,7 +163,7 @@ export const dataSource: DataSource = {
     return p;
   },
   async listEvents(opts) {
-    const live = await fetchLiveEvents(opts?.force);
+    const live = await fetchLiveEvents(opts?.force, opts?.where);
     const demo = DEMO_ALLOWED && opts?.withDemo ? events.filter((e) => e.end > Date.now()) : [];
     return {
       events: [...live.events, ...demo].sort((a, b) => a.start - b.start),

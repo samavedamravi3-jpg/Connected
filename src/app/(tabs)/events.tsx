@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventImage } from '@/components/EventImage';
 import { MemberLock } from '@/components/MemberLock';
@@ -11,7 +11,8 @@ import { buildDemoCircles } from '@/data/circles';
 import { TextTabs } from '@/components/TextTabs';
 import { Button, IconButton, Segmented } from '@/components/ui';
 import { EVENT_STYLE } from '@/data/eventVisuals';
-import { CHARLOTTE_CENTER, venueById } from '@/data/options';
+import { PlacePicker } from '@/components/PlacePicker';
+import { venueById } from '@/data/options';
 import { dataSource, type EventsResult } from '@/data/source';
 import type { CommunityEvent, EventCategory } from '@/data/types';
 import { eventsView } from '@/lib/eventsView';
@@ -40,7 +41,8 @@ const WHEN: { id: When; label: string }[] = [
   { id: 'week', label: 'Next 7 days' },
   { id: 'month', label: 'This month' },
 ];
-const MILES = [5, 10, 25];
+const MILES = [5, 10, 25, 50];
+const POOL_MI = 50; // the server returns events within this radius; the distance filter narrows it locally
 
 const shortDay = (t: number) => new Date(t).toLocaleDateString([], { weekday: 'short' });
 const month = (t: number) => new Date(t).toLocaleDateString([], { month: 'short' });
@@ -71,11 +73,17 @@ export default function Events() {
 
   // Only the newest request may land: a superseded one (demo toggled, pulled again) or one finishing after unmount is
   // ignored. The returned promise always settles, so refreshing always stops.
+  const origin = app.here?.coord ?? null;
+  const areaLabel = app.here ? (app.here.isGps ? 'you' : app.here.label) : '';
+  const whereKey = origin ? `${origin.latitude.toFixed(2)},${origin.longitude.toFixed(2)}` : '';
+  const [pickerOpen, setPickerOpen] = useState(false);
   const seq = useRef(0);
   const load = useCallback(
     (force: boolean) => {
       const id = ++seq.current;
-      return dataSource.listEvents({ withDemo, force }).then(
+      if (!whereKey) return Promise.resolve(); // no area yet: nothing to fetch
+      const [la, lo] = whereKey.split(',').map(Number);
+      return dataSource.listEvents({ withDemo, force, where: { center: { latitude: la, longitude: lo }, radiusMi: POOL_MI } }).then(
         (r) => {
           if (id !== seq.current) return;
           setLoaded({ res: r, withDemo });
@@ -88,7 +96,7 @@ export default function Events() {
         },
       );
     },
-    [withDemo],
+    [withDemo, whereKey],
   );
   useEffect(() => {
     load(false);
@@ -111,7 +119,6 @@ export default function Events() {
     load(true).finally(() => setRefreshing(false));
   };
 
-  const origin = app.here?.coord ?? CHARLOTTE_CENTER;
 
   // Live events are a real-member area; demo events stay available to everyone.
   const locked = app.memberLocked;
@@ -121,7 +128,7 @@ export default function Events() {
     const limit = when === 'week' ? now + 7 * 864e5 : when === 'month' ? now + 31 * 864e5 : Infinity;
     return all
       .filter((e) => e.end > now && !eventHidden(e) && (e.isDemo || !locked))
-      .map((e) => ({ ...e, mi: e.online ? 0 : distanceMi(origin, e.coord) }))
+      .map((e) => ({ ...e, mi: e.online || e.coordKnown === false || !origin ? 0 : distanceMi(origin, e.coord) }))
       .filter((e) => (cat === 'all' || cat === 'saved' || e.category === cat) && (cat !== 'saved' || app.savedEvents.includes(e.id)))
       .filter((e) => e.start <= limit && e.mi <= maxMi)
       .sort((a, b) => Number(b.field === app.prefs.field && !!app.prefs.field) - Number(a.field === app.prefs.field && !!app.prefs.field) || a.start - b.start);
@@ -131,7 +138,7 @@ export default function Events() {
   const savedHidden = locked ? (all ?? []).filter((e) => !e.isDemo && e.end > app.now && !eventHidden(e) && app.savedEvents.includes(e.id)).length : 0;
   const view = eventsView({
     locked, withDemo, saved: cat === 'saved', savedCount: app.savedEvents.length, savedHidden,
-    loaded: !!all, failed, shown: list.length, liveCount: res?.liveCount ?? 0,
+    loaded: !!all, failed, shown: list.length, liveCount: res?.liveCount ?? 0, needsArea: !origin,
   });
   // The ID gate hides live events and demo events are off: nothing can show until verification.
   const lockedOut = locked && !withDemo;
@@ -170,11 +177,17 @@ export default function Events() {
         {lockedOut
           ? 'Live events unlock after verification'
           : !all
-            ? failed ? 'Couldn’t load events. Pull down to retry.' : 'Finding events in Charlotte…'
+            ? failed ? 'Couldn’t load events. Pull down to retry.' : origin ? `Finding events near ${areaLabel}…` : 'Choose your area to see events'
             : res && res.liveCount && !locked
               ? `${list.length} events · from listed sources · updated ${fmtTime(res.fetchedAt)}`
               : `${list.length} events${withDemo ? ' · includes demo events' : ''}`}
       </Text>
+
+      <Pressable onPress={() => setPickerOpen(true)} accessibilityRole="button" accessibilityLabel={origin ? `Events near ${areaLabel}. Change area` : 'Choose your area'} style={{ paddingHorizontal: S.lg, paddingBottom: S.sm, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Ionicons name="location-outline" size={16} color={C.accent} />
+        <Text style={[T.small, { color: C.accent, fontWeight: '600' }]}>{origin ? `Near ${areaLabel} · Change` : 'Choose your area'}</Text>
+      </Pressable>
+      <PlacePicker visible={pickerOpen} onClose={() => setPickerOpen(false)} onPick={(c, name) => { setPickerOpen(false); app.setHere({ coord: c, label: name, isGps: false }); }} />
 
       <MemberLock what="events" style={{ paddingHorizontal: S.lg }} />
 
@@ -214,19 +227,26 @@ export default function Events() {
         <View style={styles.empty}>
           <Ionicons name={view === 'locked' || view === 'savedLocked' ? 'lock-closed-outline' : cat === 'saved' ? 'bookmark-outline' : 'calendar-clear-outline'} size={28} color={C.ink3} />
           <Text style={T.h3}>
-            {view === 'locked' ? 'Live events are locked' : view === 'savedLocked' ? 'Your saved events are locked' : view === 'savedEmpty' ? 'Nothing saved yet' : view === 'noLive' ? 'No upcoming listings yet' : 'Nothing matches'}
+            {view === 'needsArea' ? 'Choose your area' : view === 'locked' ? 'Live events are locked' : view === 'savedLocked' ? 'Your saved events are locked' : view === 'savedEmpty' ? 'Nothing saved yet' : view === 'noLive' ? 'No upcoming listings yet' : 'Nothing matches'}
           </Text>
           <Text style={[T.small, { textAlign: 'center' }]}>
-            {view === 'locked'
+            {view === 'needsArea'
+              ? 'Pick a city anywhere in the US and we’ll show events near it. We never guess where you are.'
+              : view === 'locked'
               ? `Unlock them with the step above${DEMO_ALLOWED ? ', or turn on demo events to look around' : ''}.`
               : view === 'savedLocked'
                 ? 'They’re still saved. They show here again once you finish the step above.'
                 : view === 'savedEmpty'
                   ? 'Tap the bookmark on any event to keep it here.'
                   : view === 'noLive'
-                    ? 'We list events from UNC Charlotte’s official calendar. None are upcoming right now, or the calendar hasn’t synced yet. Pull down to retry.'
+                    ? `No listed events within ${POOL_MI} mi of ${areaLabel}. Listings come from official public calendars, so far UNC Charlotte, Stanford, University of Oregon, UT Austin, Florida State and UC San Diego; more regions are planned, not live. Pull down to retry, or tell us a calendar to add.`
                     : 'Try a wider distance or another date.'}
           </Text>
+          {view === 'noLive' ? (
+            <Button label="Suggest a calendar" small variant="secondary" onPress={() => void Linking.openURL(`mailto:connectedks@gmail.com?subject=${encodeURIComponent(`Event calendar for ${areaLabel}`)}`)} style={{ marginTop: S.sm }} />
+          ) : view === 'needsArea' ? (
+            <Button label="Choose area" small onPress={() => setPickerOpen(true)} style={{ marginTop: S.sm }} />
+          ) : null}
           {DEMO_ALLOWED && (view === 'noLive' || view === 'locked') && !withDemo ? (
             <Button label="Show demo events" small onPress={() => setDemo(true)} style={{ marginTop: S.sm }} />
           ) : null}
@@ -236,7 +256,7 @@ export default function Events() {
           {featured ? <Animated.View entering={FadeInDown.duration(380)}><Featured e={featured} /></Animated.View> : null}
           {picks.length ? (
             <View>
-              <Text style={styles.section} accessibilityRole="header">This week in Charlotte</Text>
+              <Text style={styles.section} accessibilityRole="header">This week near {areaLabel}</Text>
               <Text style={styles.sectionSub}>A few picks for the next 7 days</Text>
               {picks.map((e, i) => <Animated.View key={e.id} entering={FadeInDown.delay(120 + i * 60).duration(320)}><Row e={e} first={i === 0} /></Animated.View>)}
             </View>

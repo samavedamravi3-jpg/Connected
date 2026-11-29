@@ -209,7 +209,7 @@ export function builtInReply(input: string, ctx: AssistantContext): AssistantMsg
     return { ...base, text: 'An Open Door is a short, in-person chat you offer at a public place and time you pick. You choose topics, how long each chat is, and who can see the exact place. It ends automatically at the end time.', actions: [{ label: 'Offer an Open Door', href: '/open-door' }] };
   }
   if (has(t, ['event', 'hackathon', 'meetup', 'career fair'])) {
-    return { ...base, text: 'The Events tab lists networking nights, career events and hackathons around Charlotte. Filter by type, date and distance, and save ones you like. Saving is private.', actions: [{ label: 'Open Events', href: '/(tabs)/events' }] };
+    return { ...base, text: 'The Events tab lists networking nights, career events and hackathons near the area you choose. Filter by type, date and distance, and save ones you like. Saving is private.', actions: [{ label: 'Open Events', href: '/(tabs)/events' }] };
   }
   if (has(t, ['hotspot', 'busy area', 'hub', 'where are people', 'colored circles', 'busy'])) {
     return { ...base, text: 'The colored zones on the map are hotspots, areas where offices, campuses and meetups cluster. Purple is a major hub, pink is an active hub, teal is an emerging spot. Tap a hotspot’s name for details and how many people from your network are there. Turn them on or off with the flame button.' };

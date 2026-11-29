@@ -11,7 +11,7 @@ import { Grid, Label, OptionCard, StepTitle, Tile } from '@/components/Onboardin
 import { IdVerifyPanel } from '@/components/IdVerifyPanel';
 import { ExperienceStep } from '@/components/ExperienceFlow';
 import { Avatar, Button, Chip, IconButton, Segmented } from '@/components/ui';
-import { AVAILABILITY, CHALLENGES, CHARLOTTE_CENTER, DIETS, FIELDS, FOODS, GOALS, INTERESTS, LANGUAGES, MEET_MODES, SKILLS, STATUSES, TRAITS, TRAVEL_MI } from '@/data/options';
+import { AVAILABILITY, CHALLENGES, DIETS, FIELDS, FOODS, GOALS, INTERESTS, LANGUAGES, MEET_MODES, SKILLS, STATUSES, TRAITS, TRAVEL_MI } from '@/data/options';
 import { dataSource } from '@/data/source';
 import type { NearbyPerson } from '@/data/types';
 import { fullName, matchPoints, matchScore } from '@/lib/match';
@@ -558,23 +558,25 @@ function Done() {
   const [good, setGood] = useState(0);
   const { prefs } = app;
 
+  const here = app.here;
   useEffect(() => {
+    if (!here) return; // no area known: never look in a default city
     let live = true;
-    dataSource.listNearbyPeople(CHARLOTTE_CENTER, 25).then((ps) => {
+    dataSource.listNearbyPeople(here.coord, 25).then((ps) => {
       if (!live) return;
       const ranked = [...ps].sort((a, b) => matchScore(b, prefs) - matchScore(a, prefs));
       setGood(ranked.filter((p) => matchScore(p, prefs) >= 4.5).length);
       setTop(ranked.slice(0, 3));
     });
     return () => { live = false; };
-  }, [prefs]);
+  }, [prefs, here]);
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={[styles.doneHero, { paddingTop: insets.top + S.xxl }]}>
         <View style={styles.doneCheck}><Ionicons name="checkmark" size={30} color={C.accent} /></View>
         <Text style={styles.doneTitle} accessibilityRole="header">You&apos;re all set{app.profile.name ? `, ${app.profile.name.split(' ')[0]}` : ''}.</Text>
-        <Text style={styles.doneSub}>{top ? `${good || top.length} people in Charlotte fit what you told us.` : 'Finding your people…'}</Text>
+        <Text style={styles.doneSub}>{!here ? 'Choose your area on the map to see who is near you.' : top ? (top.length ? `${good || top.length} people near ${here.label} fit what you told us.` : `No members near ${here.label} yet. You are early.`) : 'Finding your people…'}</Text>
       </View>
       <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.md, paddingBottom: insets.bottom + S.xl }}>
         <Text style={T.h2}>Your top matches</Text>

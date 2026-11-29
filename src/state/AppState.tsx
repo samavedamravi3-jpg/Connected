@@ -717,7 +717,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setData(fresh());
       },
     }),
-    [data, merged, hydrated, now, here, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, refreshId, serverConsent, refreshConsent, saveConsentToSession, applySession, sessionUserId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
+    [data, merged, hydrated, now, here, setHere, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, refreshId, serverConsent, refreshConsent, saveConsentToSession, applySession, sessionUserId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -117,6 +117,8 @@ export type CommunityEvent = {
   /** Where a live event came from, e.g. "Meetup" or "Devpost". */
   source?: string;
   online?: boolean;
+  /** False when the listing has no venue coordinates (`coord` is then only the area searched, never shown as a place). */
+  coordKnown?: boolean;
 };
 
 export type RequestStatus = 'requested' | 'accepted' | 'declined' | 'cancelled';

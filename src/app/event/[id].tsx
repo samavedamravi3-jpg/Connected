@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventImage } from '@/components/EventImage';
 import { Button } from '@/components/ui';
 import { EVENT_STYLE } from '@/data/eventVisuals';
-import { CHARLOTTE_CENTER } from '@/data/options';
 import { dataSource } from '@/data/source';
 import { approxDistance, distanceMi } from '@/lib/geo';
 import { dayLabel, fmtTime } from '@/lib/time';
@@ -35,8 +34,9 @@ export default function EventScreen() {
   const st = EVENT_STYLE[e.category];
   const saved = app.savedEvents.includes(e.id);
   const multiDay = dayLabel(e.start) !== dayLabel(e.end);
-  const origin = app.here?.coord ?? CHARLOTTE_CENTER;
-  const from = app.here?.isGps ? 'from you' : `from ${app.here?.label ?? 'Uptown'}`;
+  const origin = app.here?.coord ?? null;
+  const from = app.here?.isGps ? 'from you' : app.here ? `from ${app.here.label}` : '';
+  const placed = e.coordKnown !== false; // no venue coordinates: no map, no distance, no directions
   const price = e.cost.toLowerCase().startsWith('free') ? 'Free' : e.cost;
   const ll = `${e.coord.latitude},${e.coord.longitude}`;
   const directions = Platform.OS === 'ios'
@@ -65,7 +65,7 @@ export default function EventScreen() {
     { k: 'When', v: multiDay ? `${dayLabel(e.start)} – ${dayLabel(e.end)}` : `${dayLabel(e.start)}, ${new Date(e.start).toLocaleDateString([], { month: 'long', day: 'numeric' })}`, sub: multiDay ? `Starts ${fmtTime(e.start)}` : `${fmtTime(e.start)} – ${fmtTime(e.end)}` },
     e.online
       ? { k: 'Where', v: 'Online', sub: 'Link on the listing' }
-      : { k: 'Where', v: e.venue || e.areaName, sub: `${e.areaName} · ${approxDistance(distanceMi(origin, e.coord)).replace('about ', '')} ${from}` },
+      : { k: 'Where', v: e.venue || e.areaName, sub: origin && placed ? `${e.areaName} · ${approxDistance(distanceMi(origin, e.coord)).replace('about ', '')} ${from}` : e.areaName },
     { k: 'Price', v: price },
   ];
 
@@ -133,7 +133,7 @@ export default function EventScreen() {
           </View>
 
           {/* 6. Venue map preview */}
-          {!e.online ? (
+          {!e.online && placed ? (
             <Pressable onPress={() => Linking.openURL(directions)} accessibilityRole="link" accessibilityLabel={`Get directions to ${e.venue}`}>
               <View style={styles.mapWrap} pointerEvents="none">
                 <MapView
