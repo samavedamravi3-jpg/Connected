@@ -1,4 +1,5 @@
--- Checks for supabase/migrations/20261127120000_consent_records.sql (NOT run against production). Run after local_stub.sql,
+-- Checks for the 20261129041406_create_account_consents and 20261129041422_record_account_consent migrations.
+-- NOT run against production. Run after local_stub.sql,
 -- schema.sql and the migration, as the postgres role, in a throwaway database:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/consent.sql
 -- One transaction, rolled back. Covers: adult confirmation, caller-only writes, isolation between users, no direct writes.

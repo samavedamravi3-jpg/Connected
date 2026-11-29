@@ -1483,7 +1483,7 @@ create policy "profile photos: delete own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'profile-photos' and public.profile_photo_owner(name) = (select auth.uid()));
 
--- Consent records (migration 20261127120000_consent_records.sql)
+-- Consent records (migrations 20261129041406_create_account_consents and 20261129041422_record_account_consent)
 create table if not exists public.consents (
   user_id uuid primary key references auth.users (id) on delete cascade,
   terms_version text not null,
@@ -1510,7 +1510,7 @@ end $$;
 revoke all on function public.record_consent(text, text, boolean) from public, anon;
 grant execute on function public.record_consent(text, text, boolean) to authenticated;
 
--- Every Stripe Identity session per account (migration 20261127130000_id_verification_sessions.sql)
+-- Every Stripe Identity session per account (migration 20261129030854_id_verification_sessions.sql)
 create table if not exists public.id_verification_sessions (
   session_id text primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
