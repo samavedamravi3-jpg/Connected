@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { dedupeEvents, normalizeLocalist, UNCC_ORIGIN } from '../../../supabase/functions/_shared/eventsCore';
+
+const NOW = Date.parse('2026-11-29T12:00:00-05:00');
+const ev = (over: Record<string, unknown> = {}, inst: Record<string, unknown>[] = [{ event_instance: { id: 1, start: '2026-12-01T18:00:00-05:00', end: '2026-12-01T19:30:00-05:00' } }]) => ({
+  event: {
+    id: 9, title: 'Career Fair', status: 'live', localist_url: `${UNCC_ORIGIN}/event/career-fair`, description_text: 'Meet employers.',
+    location_name: 'Popp Martin Student Union', address: '9201 University City Blvd', experience: 'inperson', free: true,
+    geo: { latitude: '35.3071', longitude: '-80.7352' }, filters: {}, event_instances: inst, ...over,
+  },
+});
+const page = (events: unknown[], next: number | null = null) => ({ events, page: { current: 1, next_page: next } });
+
+test('maps a live in-person event with its source url, zone and venue', () => {
+  const r = normalizeLocalist(page([ev()], 2), NOW)!;
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.nextPage, 2);
+  const e = r.rows[0];
+  assert.equal(e.source_url, `${UNCC_ORIGIN}/event/career-fair`);
+  assert.equal(e.timezone, 'America/New_York');
+  assert.equal(e.starts_at, '2026-12-01T23:00:00.000Z');
+  assert.equal(e.cost, 'Free');
+  assert.equal(e.lat, 35.3071);
+  assert.equal(e.online, false);
+});
+
+test('a malformed payload is a failed page (null), never an empty list', () => {
+  assert.equal(normalizeLocalist({ events: 'nope' }, NOW), null);
+  assert.equal(normalizeLocalist(null, NOW), null);
+  assert.equal(normalizeLocalist('<html>', NOW), null);
+});
+
+test('skips past, private, academic-calendar, long-span, non-live and foreign-url entries', () => {
+  const past = [{ event_instance: { id: 2, start: '2026-11-01T10:00:00-05:00', end: '2026-11-01T11:00:00-05:00' } }];
+  const long = [{ event_instance: { id: 3, start: '2026-12-01T00:00:00-05:00', end: '2026-12-20T00:00:00-05:00' } }];
+  const r = normalizeLocalist(page([
+    ev({}, past), ev({ private: true }), ev({ filters: { event_types: [{ name: 'Academic Calendar' }] } }), ev({}, long),
+    ev({ status: 'draft' }), ev({ localist_url: 'https://evil.example/x' }), ev({ title: '' }),
+  ]), NOW)!;
+  assert.equal(r.rows.length, 0);
+  assert.equal(r.skipped, 7);
+});
+
+test('no coordinates stays null (no invented location) and online is only from the feed', () => {
+  const r = normalizeLocalist(page([ev({ geo: { latitude: null, longitude: null }, experience: 'online' })]), NOW)!;
+  assert.equal(r.rows[0].lat, null);
+  assert.equal(r.rows[0].online, true);
+});
+
+test('recurring events become one row per instance with distinct ids', () => {
+  const inst = [1, 2].map((n) => ({ event_instance: { id: n, start: `2026-12-0${n}T18:00:00-05:00`, end: `2026-12-0${n}T19:00:00-05:00` } }));
+  const r = normalizeLocalist(page([ev({}, inst)]), NOW)!;
+  assert.deepEqual(r.rows.map((x) => x.source_id), ['1', '2']);
+});
+
+test('dedupe drops the same title, start minute and venue from another source', () => {
+  const [a] = normalizeLocalist(page([ev()]), NOW)!.rows;
+  const b = { ...a, source: 'curated', source_id: 'x', title: 'CAREER  fair' };
+  assert.equal(dedupeEvents([a, b]).length, 1);
+  assert.equal(dedupeEvents([a, { ...b, venue_name: 'Elsewhere' }]).length, 2);
+});

@@ -24,7 +24,9 @@ test('all four policies exist with a version and an in-force date', () => {
 });
 
 test('every web address in the app source belongs to a listed recipient (or is our own backend or a local one)', () => {
-  const allowed = new Set(['localhost', 'example.com', 'elsewhere.example', 'api.example.com', 'evil.example.com', 'stripe.com', 'api.stripe.com', 'verify.stripe.com']);
+  const allowed = new Set(['localhost', 'example.com', 'elsewhere.example', 'api.example.com', 'evil.example.com', 'stripe.com', 'api.stripe.com', 'verify.stripe.com',
+    // Read by our server only to list events: it is sent no user data, so it is a source, not a recipient.
+    'campusevents.charlotte.edu']);
   const known = RECIPIENTS.flatMap((r) => r.hosts);
   const missing = new Set<string>();
   for (const f of [...walk(SRC), ...walk(join(SRC, '..', 'server', 'src')), ...walk(join(SRC, '..', 'supabase', 'functions'))]) {
