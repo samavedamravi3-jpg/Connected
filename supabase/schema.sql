@@ -1521,7 +1521,7 @@ create index if not exists id_verification_sessions_user_idx on public.id_verifi
 alter table public.id_verification_sessions enable row level security;
 revoke all on public.id_verification_sessions from anon, authenticated;
 
--- ===== external events (migration 20261129150000_external_events) =====
+-- ===== external events (migration 20261129182510_external_events) =====
 -- Real, source-linked event listings (UNC Charlotte's calendar feed + hand-verified entries).
 -- Writes happen only with the service role (the events-sync function, or an operator adding a verified listing):
 -- there is no insert/update/delete policy, so no app user can add an event here.

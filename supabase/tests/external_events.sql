@@ -1,4 +1,4 @@
--- Checks for 20261129150000_external_events. NOT run against production. Throwaway database only:
+-- Checks for 20261129182510_external_events. NOT run against production. Throwaway database only:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/external_events.sql
 begin;
 insert into auth.users (id, aud, role, email) values ('00000000-0000-4000-8000-0000000000e1', 'authenticated', 'authenticated', 'ev-e1@example.invalid');

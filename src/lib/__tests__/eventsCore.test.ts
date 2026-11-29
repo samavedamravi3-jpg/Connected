@@ -60,3 +60,11 @@ test('dedupe drops the same title, start minute and venue from another source', 
   assert.equal(dedupeEvents([a, b]).length, 1);
   assert.equal(dedupeEvents([a, { ...b, venue_name: 'Elsewhere' }]).length, 2);
 });
+
+test('virtual and Online-located events are online; cancelled or postponed titles are skipped', () => {
+  const r = normalizeLocalist(page([
+    ev({ experience: 'virtual', geo: {} }), ev({ experience: 'inperson', location_name: 'Online', geo: {} }), ev({ title: 'Grief Group (Cancelled)' }), ev({ title: 'Mixer - POSTPONED' }),
+  ]), NOW)!;
+  assert.deepEqual(r.rows.map((x) => x.online), [true, true]);
+  assert.equal(r.skipped, 2);
+});

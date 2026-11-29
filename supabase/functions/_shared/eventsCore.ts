@@ -42,7 +42,7 @@ export function normalizeLocalist(json: unknown, nowMs: number): { rows: Externa
     const title = e ? str(e.title, 200) : null;
     const types = e && isObj(e.filters) && Array.isArray(e.filters.event_types) ? e.filters.event_types : [];
     const academic = types.some((t) => isObj(t) && t.name === 'Academic Calendar');
-    if (!e || !url || !url.startsWith(`${UNCC_ORIGIN}/`) || !title || e.status !== 'live' || e.private === true || e.rejected === true || academic || !Array.isArray(e.event_instances)) {
+    if (!e || !url || !url.startsWith(`${UNCC_ORIGIN}/`) || !title || e.status !== 'live' || e.private === true || e.rejected === true || academic || /\b(cancell?ed|postponed)\b/i.test(title) || !Array.isArray(e.event_instances)) {
       skipped++;
       continue;
     }
@@ -50,7 +50,8 @@ export function normalizeLocalist(json: unknown, nowMs: number): { rows: Externa
     const lat = coord(geo.latitude, 90);
     const lon = coord(geo.longitude, 180);
     const hasCoord = lat !== null && lon !== null;
-    const online = e.experience === 'online';
+    // Localist calls remote events 'virtual'; some departments only put "Online" in the location.
+    const online = e.experience === 'online' || e.experience === 'virtual' || (typeof e.location_name === 'string' && e.location_name.trim().toLowerCase() === 'online');
     for (const w of e.event_instances) {
       const i = isObj(w) && isObj(w.event_instance) ? w.event_instance : null;
       const start = i && typeof i.start === 'string' ? Date.parse(i.start) : NaN;
