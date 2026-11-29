@@ -32,9 +32,13 @@ export async function fetchIdAttempt(userId: string): Promise<{ lastError: strin
  */
 export async function idServiceStatus(): Promise<{ service: IdService; consent: ConsentGate | 'unknown' }> {
   if (!supabase) return { service: { kind: 'not_configured' }, consent: 'unknown' };
-  const { data, error } = await supabase.functions.invoke('identity', { body: { action: 'status' } });
-  const status = (error as { context?: { status?: number } } | null)?.context?.status;
-  return interpretServiceStatus(error ? { status } : null, data as never);
+  try {
+    const { data, error } = await supabase.functions.invoke('identity', { body: { action: 'status' } });
+    const status = (error as { context?: { status?: number } } | null)?.context?.status;
+    return interpretServiceStatus(error ? { status } : null, data as never);
+  } catch {
+    return { service: { kind: 'network' }, consent: 'unknown' };
+  }
 }
 
 /** An error from starting a check that carries the server's code, so the screen can react to it. */
@@ -46,9 +50,18 @@ export class IdStartError extends Error {
  * Resumes your open check or starts one, then opens Stripe's hosted page in the browser.
  * Returns 'processing' when Stripe already has your submission (nothing to open). Throws a friendly Error.
  */
-export async function startIdVerification(): Promise<'opened' | 'processing'> {
+export async function startIdVerification(expectedUserId: string, stillActive: () => boolean): Promise<'opened' | 'processing'> {
   if (!supabase) throw new Error('Accounts aren’t set up in this build.');
-  const { data, error } = await supabase.functions.invoke('identity', { body: { action: 'session' } });
+  const changedAccount = () => new Error('Your account changed. Open verification again from your current account.');
+  if (!stillActive()) throw changedAccount();
+  const { data: auth, error: authError } = await supabase.auth.getSession();
+  if (authError || !auth.session || auth.session.user.id !== expectedUserId || !stillActive()) throw changedAccount();
+  const { data, error } = await supabase.functions.invoke('identity', {
+    body: { action: 'session' },
+    headers: { Authorization: `Bearer ${auth.session.access_token}` },
+  });
+  // A late reply from a screen that has closed or changed accounts must never open that account's Stripe page.
+  if (!stillActive()) throw changedAccount();
   if (error) {
     let code: string | null = null;
     try {

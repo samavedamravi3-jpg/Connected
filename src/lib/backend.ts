@@ -451,8 +451,10 @@ export const isRemoteId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 // ---------------------------------------------------------------------------
 
 /** Saves which Terms/Privacy version this account accepted, and when (the server stamps the time). */
-export async function recordConsentRemote(termsVersion: string, privacyVersion: string): Promise<void> {
-  const { error } = await db().rpc('record_consent', { p_terms: termsVersion, p_privacy: privacyVersion, p_adult: true });
+export async function recordConsentRemote(termsVersion: string, privacyVersion: string, accessToken: string): Promise<void> {
+  // This one request uses the session that accepted, even if the shared client switches accounts meanwhile.
+  const { error } = await db().rpc('record_consent', { p_terms: termsVersion, p_privacy: privacyVersion, p_adult: true })
+    .setHeader('Authorization', `Bearer ${accessToken}`);
   if (error) throw error;
 }
 

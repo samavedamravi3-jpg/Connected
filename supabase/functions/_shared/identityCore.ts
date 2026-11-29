@@ -1,3 +1,5 @@
+import { PRIVACY_VERSION, TERMS_VERSION } from './consentVersions.ts';
+
 // Pure ID-verification rules shared by the `identity` and `identity-webhook` edge functions.
 // No Deno or Node APIs (only Web Crypto), so node:test can import it: src/lib/__tests__/identityCore.test.ts.
 
@@ -65,7 +67,7 @@ export type ConsentGate = 'ok' | 'consent_required' | 'consent_unavailable';
 /** A session may only be created or resumed once THIS account has an adult confirmation on the server. A read error is not "no": say so. */
 export function consentGate(row: ConsentRow | null, readFailed: boolean): ConsentGate {
   if (readFailed) return 'consent_unavailable';
-  const ok = !!row && row.adult_confirmed === true && typeof row.terms_version === 'string' && !!row.terms_version && typeof row.privacy_version === 'string' && !!row.privacy_version;
+  const ok = !!row && row.adult_confirmed === true && row.terms_version === TERMS_VERSION && row.privacy_version === PRIVACY_VERSION;
   return ok ? 'ok' : 'consent_required';
 }
 

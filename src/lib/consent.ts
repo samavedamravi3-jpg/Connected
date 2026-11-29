@@ -13,7 +13,7 @@ export type ConsentRecord = {
   acceptedAt: string;
   /** The person confirmed they are at least LEGAL.minAge. We store the yes, never a date of birth. */
   adult: boolean;
-  /** The account the record was last saved to the server for, so a new sign-in re-syncs it. */
+  /** The account whose saved acceptance this receipt confirms. Never reassign it to another account. */
   syncedFor?: string | null;
 };
 
@@ -29,14 +29,34 @@ export const makeConsent = (now: Date = new Date()): ConsentRecord => ({
 export const consentCurrent = (c: ConsentRecord | null | undefined): boolean =>
   !!c && c.adult && c.termsVersion === LEGAL.versions.terms && c.privacyVersion === LEGAL.versions.privacy;
 
-/**
- * A fresh acceptance (made on the sign-in/sign-up form) that has not been saved to an account yet. It belongs to the
- * first account that signs in from that form. Once saved (`syncedFor` set) it belongs to THAT account only.
- */
-export const consentPending = (c: ConsentRecord | null | undefined): boolean => consentCurrent(c) && !c!.syncedFor;
+export type ConsentSession = { user: { id: string }; access_token: string };
 
-/** Only a pending acceptance is ever saved to an account: a record already saved for one account is never re-used for another. */
-export const needsConsentSync = (c: ConsentRecord | null | undefined, uid: string | null | undefined): boolean => !!c && !!uid && c.adult && !c.syncedFor;
+/** The checkbox belongs to this auth attempt, not to a device-level pending record. Failed auth saves nothing. */
+export async function authenticateWithConsent<T extends { session: ConsentSession | null }>(
+  authenticate: () => Promise<T>,
+  acceptance: ConsentRecord | undefined,
+  save: (receipt: ConsentRecord, session: ConsentSession) => Promise<boolean>,
+): Promise<T> {
+  const receipt = acceptance ? { ...acceptance } : undefined;
+  const result = await authenticate();
+  if (receipt && result.session) await save(receipt, result.session);
+  return result;
+}
+
+/** Pin the request to the authenticated account's token; discard stale completions when the account changes. */
+export async function saveAccountConsent(receipt: ConsentRecord, session: ConsentSession, deps: {
+  currentUserId: () => string | null;
+  write: (receipt: ConsentRecord, accessToken: string) => Promise<void>;
+  apply: (receipt: ConsentRecord) => void;
+}): Promise<boolean> {
+  const uid = session.user.id;
+  if (!uid || !session.access_token || !consentCurrent(receipt) || deps.currentUserId() !== uid
+    || (receipt.syncedFor && receipt.syncedFor !== uid)) return false;
+  await deps.write(receipt, session.access_token);
+  if (deps.currentUserId() !== uid) return false;
+  deps.apply({ ...receipt, syncedFor: uid });
+  return true;
+}
 
 /** A saved record that belongs to a different account than the signed-in one must be dropped, never applied. */
 export const isForeignConsent = (c: ConsentRecord | null | undefined, uid: string | null | undefined): boolean => !!c && !!uid && !!c.syncedFor && c.syncedFor !== uid;

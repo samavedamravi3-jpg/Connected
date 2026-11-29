@@ -29,7 +29,15 @@ const STEPS: [IconName, string, string][] = [
  * foreground, on Check status, and by polling with backoff while a check is open or processing. Nothing here can mark
  * anyone verified, and only a live-mode result unlocks Connected.
  */
-export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: () => void; onSignIn?: () => void; onEditProfile?: () => void }) {
+type IdVerifyPanelProps = { onDone?: () => void; onSignIn?: () => void; onEditProfile?: () => void };
+
+export function IdVerifyPanel(props: IdVerifyPanelProps) {
+  const app = useApp();
+  // A new account gets a new component: service responses, checkboxes, retries and browser state cannot carry over.
+  return <AccountIdVerifyPanel key={app.session?.userId ?? 'signed-out'} {...props} />;
+}
+
+function AccountIdVerifyPanel({ onDone, onSignIn, onEditProfile }: IdVerifyPanelProps) {
   const app = useApp();
   const [svc, setSvc] = useState<{ service: IdService; consent: ConsentGate | 'unknown' } | null>(null);
   const [agree, setAgree] = useState(false); // the Terms/18+ box for an account with no saved acceptance
@@ -40,6 +48,11 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
   const [err, setErr] = useState('');
   const [notReady, setNotReady] = useState(false); // a save or the server said your profile row isn't there yet
   const inFlight = useRef(false); // blocks a second tap before the disabled state renders
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const status = app.idStatus;
   const signedIn = !!app.session;
   const uid = app.session?.userId;
@@ -80,7 +93,8 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
   }, [signedIn, uid]);
   // The server's answer wins; if it couldn't say, fall back to our own read of the account's saved consent.
   const consentState: 'yes' | 'no' | 'unknown' =
-    svc?.consent === 'ok' ? 'yes' : svc?.consent === 'consent_required' ? 'no' : app.serverConsent;
+    svc?.consent === 'ok' ? 'yes' : svc?.consent === 'consent_required' ? 'no'
+    : svc?.consent === 'consent_unavailable' ? 'unknown' : app.serverConsent;
 
   // Back from the browser (closed, finished or dismissed early): the app becomes active, so re-read the result.
   useEffect(() => {
@@ -114,7 +128,8 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
     setNotReady(false);
     try {
       if (kind !== 'check' && !(await ensureSaved())) return setNotReady(true);
-      if (kind === 'start' && (await startIdVerification()) === 'opened') setOpened(attempt.eventAt);
+      if (!active.current || !uid) return;
+      if (kind === 'start' && (await startIdVerification(uid, () => active.current)) === 'opened') setOpened(attempt.eventAt);
       if (kind !== 'save' && !(await refreshId())) setErr(OFFLINE);
     } catch (e) {
       const f = e instanceof IdStartError ? startFailure(e.code) : null;
@@ -127,7 +142,7 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
       inFlight.current = false;
       setBusy(null);
     }
-  }, [refreshId, ensureSaved, attempt.eventAt]);
+  }, [refreshId, ensureSaved, attempt.eventAt, uid]);
 
   if (!app.authReady) return <ActivityIndicator color={C.accent} accessibilityLabel="Loading your account" />;
   if (!signedIn) {
@@ -238,11 +253,16 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
             inFlight.current = true;
             setBusy('consent');
             setErr('');
-            const ok = await app.acceptConsentNow();
-            if (ok) await loadMode();
-            else setErr('We couldn’t save that to your account. Check your connection and tap Save again.');
-            inFlight.current = false;
-            setBusy(null);
+            try {
+              const ok = await app.acceptConsentNow();
+              if (ok) await loadMode();
+              else setErr('We couldn’t save that to your account. Check your connection and tap Save again.');
+            } catch {
+              setErr('We couldn’t save that to your account. Check your connection and tap Save again.');
+            } finally {
+              inFlight.current = false;
+              setBusy(null);
+            }
           }}
           onRetry={loadMode}
         />
