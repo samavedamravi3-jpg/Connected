@@ -1,4 +1,4 @@
--- Checks for 20261129200000_events_sync_scheduler. Throwaway database only.
+-- Checks for 20261129183655_events_sync_scheduler. Throwaway database only.
 begin;
 insert into vault.decrypted_secrets values ('events_sync_secret', 'correct-horse');
 do $$

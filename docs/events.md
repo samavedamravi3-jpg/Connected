@@ -6,17 +6,23 @@
 - **Curated listings** (clubs, local venues, anything without a feed): see below.
 
 ## Sync
-`events-sync` (verify_jwt on, and it additionally requires the service-role key as the bearer) reads every page (cap 10), normalizes, deduplicates (same title + start minute + venue), upserts, marks upcoming listings that vanished from a *complete* read as `cancelled`, and prunes listings that ended over 7 days ago. A failed or partial read writes nothing to `external_events` and records `last_error` on `event_sources`; the old listings stay. The app reads only `last_success_at`.
+`events-sync` reads every feed page (cap 10), normalizes, deduplicates (same title + start minute + venue), upserts, marks upcoming listings that vanished from a *complete* read as `cancelled`, and prunes listings that ended over 7 days ago. The logic is `supabase/functions/_shared/eventsSync.ts`; the database is behind an interface so tests inject failures.
 
-Schedule (needs the service-role key stored once in Supabase Vault by a founder: `select vault.create_secret('<service role key>', 'service_role_key');`):
-```sql
-select cron.schedule('events-sync', '17 */6 * * *', $$
-  select net.http_post(
-    url := 'https://avfahjcgczcfyvcnhzyy.supabase.co/functions/v1/events-sync',
-    headers := jsonb_build_object('Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key'))
-  ) $$);
-```
-(requires the `pg_cron` and `pg_net` extensions). Until scheduled, run the function manually with the service-role key.
+**Success means every step succeeded.** The response is `ok: true` only after fetch, upsert, cancellation, pruning and the source-status write all succeeded. Otherwise it returns `ok: false` with `error`, `stage`, `partial` and `status_recorded`, and `event_sources.last_error` records the error. `last_success_at` is only advanced on full success, so the app's "last updated" never overstates freshness.
+
+**Writes are not one transaction.** What a failure leaves behind:
+| Failure | Events table | Source status |
+|---|---|---|
+| Feed unreachable, malformed or over 10 pages (`source_unavailable`, `source_incomplete`) | untouched; old listings stay | `last_error` set |
+| Upsert batch fails (`db_error`) | batches before it stay written; the rest are not | `last_error` set |
+| Cancellation fails (`cancel_failed`) | listings refreshed, but vanished ones are still `live` until the next run | `last_error` set |
+| Prune fails (`prune_failed`) | refreshed and cancelled, old rows not deleted (they are hidden from members anyway: the read policy requires `ends_at > now()`) | `last_error` set |
+| Final status write fails (`status_write_failed`) | complete | stale; response says `status_recorded: false` |
+If even the error write fails, the response says `status_recorded: false`; the next scheduled run retries everything (all writes are idempotent).
+
+**Auth and schedule.** `verify_jwt` is off because the caller is `pg_cron`. The function requires an `x-sync-secret` header and checks it in the database (`events_sync_authorized`, service-role only) against the Vault secret `events_sync_secret`. That secret is a random scheduler credential: it can only run this sync, it is not the service-role key, and it was generated inside the database, never printed or committed. `pg_cron` job `events-sync` runs `select public.run_events_sync()` at minute 17 every 6 hours; `run_events_sync()` is not callable by `anon` or `authenticated`.
+Rotate: `select vault.update_secret((select id from vault.secrets where name='events_sync_secret'), encode(extensions.gen_random_bytes(32),'hex'));`
+Run now / inspect: `select public.run_events_sync();` then `select status_code, content from net._http_response order by id desc limit 1;`
 
 ## Curated listings (authorized admin path)
 Only the service role / Supabase SQL editor can write `external_events`; members cannot. A curated row must say who checked the source and when (table constraint) and needs an https source URL:
