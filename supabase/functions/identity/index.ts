@@ -10,11 +10,13 @@
 //
 // Secrets (project owner sets them; never in the app): STRIPE_SECRET_KEY (sk_test_/rk_test_), STRIPE_WEBHOOK_SECRET.
 // Live mode stays off unless IDENTITY_LIVE_ENABLED=true is also set, and in live mode only the user whose id equals
-// IDENTITY_LIVE_PILOT_USER_ID can open a session (pilot restriction; remove it to open live checks to everyone).
+// IDENTITY_LIVE_PILOT_USER_ID (founder, kept for compatibility) or listed in the optional IDENTITY_LIVE_PILOT_USER_IDS
+// (comma-separated account UUIDs, max 25) can open a session. Unset both = nobody. A session also needs this account's own
+// saved Terms/18+ consent (public.consents), else 403 consent_required.
 // See docs/id-verification.md.
 // Deploy:  supabase functions deploy identity --project-ref avfahjcgczcfyvcnhzyy   (gateway JWT check ON)
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { captureFor, createKey, isRealMember, providerMode, resumeAction, reusable, sessionParams, type Row } from '../_shared/identityCore.ts';
+import { captureFor, consentGate, createKey, idAvailability, isRealMember, providerMode, resumeAction, reusable, sessionParams, type Row } from '../_shared/identityCore.ts';
 
 const STRIPE = 'https://api.stripe.com/v1/identity/verification_sessions';
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -51,13 +53,27 @@ Deno.serve(async (req) => {
   if (!me.user) return json(401, { error: 'Sign in first.' });
   const uid = me.user.id;
 
-  const mode = providerMode({ secretKey: Deno.env.get('STRIPE_SECRET_KEY'), webhookSecret: Deno.env.get('STRIPE_WEBHOOK_SECRET'), liveEnabled: Deno.env.get('IDENTITY_LIVE_ENABLED') });
-  // During the live pilot, only the configured adult tester can open a Stripe session.
-  const pilotUserId = Deno.env.get('IDENTITY_LIVE_PILOT_USER_ID');
-  const available = mode.available && (mode.test || uid === pilotUserId);
-  if (action === 'status') return json(200, { available, test: mode.test });
+  const env = {
+    secretKey: Deno.env.get('STRIPE_SECRET_KEY'), webhookSecret: Deno.env.get('STRIPE_WEBHOOK_SECRET'), liveEnabled: Deno.env.get('IDENTITY_LIVE_ENABLED'),
+    pilotUserId: Deno.env.get('IDENTITY_LIVE_PILOT_USER_ID'), pilotUserIds: Deno.env.get('IDENTITY_LIVE_PILOT_USER_IDS'),
+  };
+  const mode = providerMode(env);
+  // During the live pilot, only the configured adult testers can open a live Stripe session (see idAvailability).
+  const avail = idAvailability(env, uid);
+  const available = avail.available;
+  // This account's own saved Terms/18+ acceptance. Never trusted from the client; checked again before any session below.
+  const readConsent = async () => {
+    const { data, error } = await admin.from('consents').select('adult_confirmed, terms_version, privacy_version').eq('user_id', uid).maybeSingle();
+    return consentGate(data, !!error);
+  };
+  if (action === 'status') {
+    // `available`/`test` are the fields older app builds read; `reason` and `consent` let the app say what is actually wrong.
+    return json(200, { available, test: avail.test, reason: avail.reason, consent: await readConsent() });
+  }
   if (action !== 'session') return json(400, { error: 'Unknown action.' });
-  if (!available) return json(503, { error: 'unavailable' });
+  if (!available) return json(503, { error: avail.reason === 'ok' ? 'unavailable' : avail.reason });
+  const gate = await readConsent();
+  if (gate !== 'ok') return json(gate === 'consent_required' ? 403 : 503, { error: gate });
 
   const { data: prof } = await admin.from('profiles').select('id_verified').eq('id', uid).maybeSingle();
   if (!prof) return json(409, { error: 'Finish setting up your profile first, then try again.' });

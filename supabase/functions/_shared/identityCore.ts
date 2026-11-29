@@ -1,3 +1,5 @@
+import { PRIVACY_VERSION, TERMS_VERSION } from './consentVersions.ts';
+
 // Pure ID-verification rules shared by the `identity` and `identity-webhook` edge functions.
 // No Deno or Node APIs (only Web Crypto), so node:test can import it: src/lib/__tests__/identityCore.test.ts.
 
@@ -22,6 +24,51 @@ export function providerMode(env: Env): { available: boolean; test: boolean; liv
   const test = /^(sk|rk)_test_/.test(key);
   const live = /^(sk|rk)_live_/.test(key) && liveEnabled;
   return { available: !!env.webhookSecret && (test || live), test, liveEnabled };
+}
+
+/** Why a user can or cannot open a check right now. Coarse on purpose: never says which secret is missing. */
+export type IdReason = 'ok' | 'not_configured' | 'live_disabled' | 'pilot_restricted';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const MAX_PILOT_USERS = 25;
+
+/**
+ * Accounts allowed to open LIVE checks. IDENTITY_LIVE_PILOT_USER_ID (the founder singleton) keeps working; the optional
+ * IDENTITY_LIVE_PILOT_USER_IDS adds more (comma, space or semicolon separated). Only well-formed UUIDs count, at most
+ * MAX_PILOT_USERS, so a typo or a pasted email enables nobody. Empty/unset = nobody.
+ */
+export function pilotUserIds(env: { pilotUserId?: string | null; pilotUserIds?: string | null }): Set<string> {
+  const out = new Set<string>();
+  for (const raw of [env.pilotUserId ?? '', ...(env.pilotUserIds ?? '').split(/[\s,;]+/)]) {
+    const id = raw.trim().toLowerCase();
+    if (UUID.test(id) && out.size < MAX_PILOT_USERS) out.add(id);
+  }
+  return out;
+}
+
+export const isPilotUser = (uid: string, env: { pilotUserId?: string | null; pilotUserIds?: string | null }) => pilotUserIds(env).has(uid.toLowerCase());
+
+/** Provider state for one signed-in user. `available` is the old boolean the app already understands. */
+export function idAvailability(env: Env & { pilotUserId?: string | null; pilotUserIds?: string | null }, uid: string): { available: boolean; test: boolean; reason: IdReason } {
+  const key = env.secretKey ?? '';
+  const test = /^(sk|rk)_test_/.test(key);
+  const live = /^(sk|rk)_live_/.test(key);
+  const no = (reason: IdReason) => ({ available: false, test, reason });
+  if (!env.webhookSecret || (!test && !live)) return no('not_configured');
+  if (test) return { available: true, test: true, reason: 'ok' };
+  if (env.liveEnabled !== 'true') return no('live_disabled');
+  return isPilotUser(uid, env) ? { available: true, test: false, reason: 'ok' } : no('pilot_restricted');
+}
+
+/** The account's own saved Terms/18+ acceptance, as the identity function sees it (read with the service role). */
+export type ConsentRow = { adult_confirmed?: unknown; terms_version?: unknown; privacy_version?: unknown };
+export type ConsentGate = 'ok' | 'consent_required' | 'consent_unavailable';
+
+/** A session may only be created or resumed once THIS account has an adult confirmation on the server. A read error is not "no": say so. */
+export function consentGate(row: ConsentRow | null, readFailed: boolean): ConsentGate {
+  if (readFailed) return 'consent_unavailable';
+  const ok = !!row && row.adult_confirmed === true && row.terms_version === TERMS_VERSION && row.privacy_version === PRIVACY_VERSION;
+  return ok ? 'ok' : 'consent_required';
 }
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');

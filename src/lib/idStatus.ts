@@ -47,3 +47,51 @@ export function idErrorMessage(code: string | null | undefined, test: boolean): 
  */
 export const stillCapturing = (openedAt: string | null | undefined, status: IdStatus, eventAt: string | null) =>
   openedAt !== undefined && status !== 'pending' && status !== 'verified' && (eventAt === null || eventAt === openedAt);
+
+// ---------------------------------------------------------------------------
+// Why the ID check can't start right now (so the screen never shows an unexplained disabled button)
+// ---------------------------------------------------------------------------
+
+/** What the identity function says about the service for THIS account. `unavailable` = an older server that gave no reason. */
+export type IdService =
+  | { kind: 'ready'; test: boolean }
+  | { kind: 'not_configured' | 'live_disabled' | 'pilot_restricted' | 'unavailable' | 'sign_in' | 'network' };
+/** This account's saved Terms/18+ acceptance as the server sees it. `unknown` = the server could not check (retry, don't re-ask). */
+export type ConsentGate = 'ok' | 'consent_required' | 'consent_unavailable';
+
+const REASON_KINDS = new Set(['not_configured', 'live_disabled', 'pilot_restricted']);
+
+/** Turns the raw `identity` status reply (or the failure to get one) into a state. A failed call is NOT "service not set up". */
+export function interpretServiceStatus(
+  error: { status?: number } | null,
+  data: { available?: unknown; test?: unknown; reason?: unknown; consent?: unknown } | null,
+): { service: IdService; consent: ConsentGate | 'unknown' } {
+  if (error || !data || typeof data !== 'object') return { service: { kind: error?.status === 401 ? 'sign_in' : 'network' }, consent: 'unknown' };
+  const consent = data.consent === 'ok' || data.consent === 'consent_required' || data.consent === 'consent_unavailable' ? data.consent : 'unknown';
+  if (data.available === true) return { service: { kind: 'ready', test: data.test === true }, consent };
+  const reason = typeof data.reason === 'string' && REASON_KINDS.has(data.reason) ? (data.reason as 'not_configured' | 'live_disabled' | 'pilot_restricted') : 'unavailable';
+  return { service: { kind: reason }, consent };
+}
+
+/** The user-facing sentence for a service state that blocks the check. `contact` is the support address. */
+export function serviceMessage(kind: Exclude<IdService['kind'], 'ready'>, contact: string): string {
+  switch (kind) {
+    case 'not_configured': return 'Real ID verification isn’t set up on Connected’s server yet. Real people, requests, chats and events stay locked until it is. You can still explore demo mode.';
+    case 'live_disabled': return 'Real ID checks are switched off on Connected’s server right now. Nothing is wrong with your account. Real people stay locked until they are switched on.';
+    case 'pilot_restricted': return `Real ID checks are limited to a small pilot group, and your account isn’t in it yet. Nothing is wrong with your profile. Email ${contact} to ask to be added, then tap Check again.`;
+    case 'unavailable': return `Real ID verification isn’t available for this account right now. It may not be set up yet, or live checks may be limited to a pilot group. Email ${contact} if this doesn’t change, then tap Check again.`;
+    case 'sign_in': return 'Your sign-in has expired. Sign in again to continue.';
+    case 'network': return 'Couldn’t reach the server to check the verification service. Check your connection, then tap Check again.';
+  }
+}
+
+/** A start attempt failed with this server error code: what to tell the user, and what state it implies. */
+export function startFailure(code: unknown): { message: string; service?: IdService; consent?: ConsentGate } {
+  switch (code) {
+    case 'not_configured': case 'live_disabled': case 'pilot_restricted': return { message: '', service: { kind: code } };
+    case 'unavailable': return { message: '', service: { kind: 'unavailable' } };
+    case 'consent_required': return { message: 'Confirm that you’re 18 or older and accept the Terms and Privacy Policy first.', consent: 'consent_required' };
+    case 'consent_unavailable': return { message: 'We couldn’t check your Terms acceptance on the server just now. Tap Try again.', consent: 'consent_unavailable' };
+    default: return { message: typeof code === 'string' && code && !/^[a-z_]+$/.test(code) ? code : 'Couldn’t start verification. Try again.' };
+  }
+}

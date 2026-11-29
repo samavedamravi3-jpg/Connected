@@ -5,6 +5,8 @@
  * FOUNDERS: fill in `contactEmail` and confirm `operator` before release. `npm run legal:check` fails while any
  * release blocker is open. Do not put a private home address here: the policies do not need one.
  */
+import { PRIVACY_VERSION, TERMS_VERSION } from '../../supabase/functions/_shared/consentVersions';
+
 export const LEGAL = {
   product: 'Connected',
   /** Who runs the service. Confirm the exact legal names or replace with a company once one is formed. */
@@ -17,7 +19,7 @@ export const LEGAL = {
   /** Date the current text takes effect. Update together with the versions below when anything changes. */
   effective: '2026-11-27',
   /** Bump when a document changes materially; users are asked to accept the Terms again when TERMS_VERSION changes. */
-  versions: { terms: '2026-11-27', privacy: '2026-11-27', refunds: '2026-11-27', cookies: '2026-11-27' },
+  versions: { terms: TERMS_VERSION, privacy: PRIVACY_VERSION, refunds: '2026-11-27', cookies: '2026-11-27' },
   /** Governing law and venue are a legal decision, so they stay empty until a lawyer confirms them. */
   governingLaw: null as string | null,
 } as const;

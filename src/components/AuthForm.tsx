@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AuthFailure, RESEND_COOLDOWN_S } from '@/lib/authErrors';
-import { consentCurrent } from '@/lib/consent';
+import { makeConsent } from '@/lib/consent';
 import { LEGAL } from '@/legal/config';
 import { useApp } from '@/state/AppState';
 import { LegalLinks } from './Legal';
@@ -23,8 +23,7 @@ export function AuthForm({ mode, onDone, onSwitchMode }: Props) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  // Nothing is pre-ticked. Needed for sign-up, and for sign-in on a phone with no current acceptance on record.
-  const needsAgree = !consentCurrent(app.consent);
+  // An unchecked confirmation belongs to this form/attempt only, never to another account's local cache.
   const [agree, setAgree] = useState(false);
 
   const inFlight = useRef(false); // state is async, so a tap plus the keyboard's Return could both get through `busy`
@@ -60,16 +59,16 @@ export function AuthForm({ mode, onDone, onSwitchMode }: Props) {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr('Enter a valid email address.');
     if (mode === 'signup' && password.length < 8) return setErr('Use at least 8 characters for your password.');
     if (!password) return setErr('Enter your password.');
-    if (needsAgree && !agree) return setErr(`Please confirm you are ${LEGAL.minAge} or older and accept the Terms and Privacy Policy.`);
+    if (!agree) return setErr(`Please confirm you are ${LEGAL.minAge} or older and accept the Terms and Privacy Policy.`);
     inFlight.current = true;
     setBusy(true);
     try {
-      if (needsAgree) app.acceptTerms();
+      const acceptance = makeConsent();
       if (mode === 'signup') {
-        const r = await app.signUp(email, password);
+        const r = await app.signUp(email, password, acceptance);
         onDone({ mode, needsConfirmation: r.needsConfirmation });
       } else {
-        const r = await app.signIn(email, password);
+        const r = await app.signIn(email, password, acceptance);
         onDone({ mode, hasProfile: r.hasProfile });
       }
     } catch (e) {
@@ -87,7 +86,8 @@ export function AuthForm({ mode, onDone, onSwitchMode }: Props) {
         <Text style={T.label}>Email</Text>
         <TextInput
           value={email}
-          onChangeText={setEmail}
+          editable={!busy}
+          onChangeText={(value) => { setEmail(value); setAgree(false); }}
           placeholder="you@example.com"
           placeholderTextColor={C.ink3}
           autoCapitalize="none"
@@ -104,6 +104,7 @@ export function AuthForm({ mode, onDone, onSwitchMode }: Props) {
         <View style={styles.pwRow}>
           <TextInput
             value={password}
+            editable={!busy}
             onChangeText={setPassword}
             placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
             placeholderTextColor={C.ink3}
@@ -120,18 +121,17 @@ export function AuthForm({ mode, onDone, onSwitchMode }: Props) {
           </Pressable>
         </View>
       </View>
-      {needsAgree ? (
-        <Pressable
-          onPress={() => setAgree((v) => !v)}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: agree }}
-          accessibilityLabel={`I am ${LEGAL.minAge} or older and I accept the Terms of Service and Privacy Policy`}
-          style={{ flexDirection: 'row', gap: S.md, alignItems: 'flex-start', minHeight: 44 }}
-        >
-          <Ionicons name={agree ? 'checkbox' : 'square-outline'} size={24} color={agree ? C.accent : C.ink3} />
-          <Text style={[T.body, { flex: 1, fontSize: 15, lineHeight: 22 }]}>I’m {LEGAL.minAge} or older and I accept the Terms of Service and Privacy Policy.</Text>
-        </Pressable>
-      ) : null}
+      <Pressable
+        onPress={() => setAgree((v) => !v)}
+        disabled={busy}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: agree, disabled: busy }}
+        accessibilityLabel={`I am ${LEGAL.minAge} or older and I accept the Terms of Service and Privacy Policy`}
+        style={{ flexDirection: 'row', gap: S.md, alignItems: 'flex-start', minHeight: 44 }}
+      >
+        <Ionicons name={agree ? 'checkbox' : 'square-outline'} size={24} color={agree ? C.accent : C.ink3} />
+        <Text style={[T.body, { flex: 1, fontSize: 15, lineHeight: 22 }]}>I’m {LEGAL.minAge} or older and I accept the Terms of Service and Privacy Policy.</Text>
+      </Pressable>
       <LegalLinks ids={['terms', 'privacy']} />
       {err ? <Text style={styles.err} accessibilityRole="alert">{err}</Text> : null}
       {unconfirmed ? (

@@ -3,10 +3,11 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Linking, Pressable, Text, View } from 'react-native';
 import { Button, Note, Tag, type IconName } from '@/components/ui';
-import { stillCapturing, idErrorMessage } from '@/lib/idStatus';
-import { fetchIdAttempt, idServerMode, isProfileNotReadyError, startIdVerification } from '@/lib/idVerification';
+import { idErrorMessage, serviceMessage, startFailure, stillCapturing, type ConsentGate, type IdService } from '@/lib/idStatus';
+import { fetchIdAttempt, idServiceStatus, IdStartError, isProfileNotReadyError, startIdVerification } from '@/lib/idVerification';
+import { LegalLinks } from '@/components/Legal';
+import { LEGAL, CONTACT_LINE } from '@/legal/config';
 import { NOT_SAVED_MESSAGE } from '@/lib/profileSync';
-import { canStartIdCheck } from '@/lib/consent';
 import { useApp } from '@/state/AppState';
 import { C, R, S, T } from '@/theme';
 
@@ -28,16 +29,30 @@ const STEPS: [IconName, string, string][] = [
  * foreground, on Check status, and by polling with backoff while a check is open or processing. Nothing here can mark
  * anyone verified, and only a live-mode result unlocks Connected.
  */
-export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: () => void; onSignIn?: () => void; onEditProfile?: () => void }) {
+type IdVerifyPanelProps = { onDone?: () => void; onSignIn?: () => void; onEditProfile?: () => void };
+
+export function IdVerifyPanel(props: IdVerifyPanelProps) {
   const app = useApp();
-  const [mode, setMode] = useState<{ available: boolean; test: boolean } | null>(null);
-  const [busy, setBusy] = useState<'start' | 'check' | 'save' | null>(null);
+  // A new account gets a new component: service responses, checkboxes, retries and browser state cannot carry over.
+  return <AccountIdVerifyPanel key={app.session?.userId ?? 'signed-out'} {...props} />;
+}
+
+function AccountIdVerifyPanel({ onDone, onSignIn, onEditProfile }: IdVerifyPanelProps) {
+  const app = useApp();
+  const [svc, setSvc] = useState<{ service: IdService; consent: ConsentGate | 'unknown' } | null>(null);
+  const [agree, setAgree] = useState(false); // the Terms/18+ box for an account with no saved acceptance
+  const [busy, setBusy] = useState<'start' | 'check' | 'save' | 'consent' | null>(null);
   const [opened, setOpened] = useState<string | null | undefined>(undefined); // event_at when Stripe's page was opened
   const [attempt, setAttempt] = useState<{ lastError: string | null; eventAt: string | null }>({ lastError: null, eventAt: null });
   const [consent, setConsent] = useState(false);
   const [err, setErr] = useState('');
   const [notReady, setNotReady] = useState(false); // a save or the server said your profile row isn't there yet
   const inFlight = useRef(false); // blocks a second tap before the disabled state renders
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const status = app.idStatus;
   const signedIn = !!app.session;
   const uid = app.session?.userId;
@@ -63,16 +78,23 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
     ensureSaved();
   }, [signedIn, ready, ensureSaved]);
 
+  const refreshConsent = app.refreshConsent;
+  // Service state and this account's consent come from the server every time: a failed call is "network", never "not set up".
   const loadMode = useCallback(() => {
-    setMode(null);
-    return idServerMode().then(setMode);
-  }, []);
+    setSvc(null);
+    refreshConsent();
+    return idServiceStatus().then(setSvc);
+  }, [refreshConsent]);
   useEffect(() => {
     if (!signedIn) return;
     let live = true;
-    idServerMode().then((m) => live && setMode(m));
+    idServiceStatus().then((m) => live && setSvc(m));
     return () => { live = false; };
-  }, [signedIn]);
+  }, [signedIn, uid]);
+  // The server's answer wins; if it couldn't say, fall back to our own read of the account's saved consent.
+  const consentState: 'yes' | 'no' | 'unknown' =
+    svc?.consent === 'ok' ? 'yes' : svc?.consent === 'consent_required' ? 'no'
+    : svc?.consent === 'consent_unavailable' ? 'unknown' : app.serverConsent;
 
   // Back from the browser (closed, finished or dismissed early): the app becomes active, so re-read the result.
   useEffect(() => {
@@ -106,16 +128,21 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
     setNotReady(false);
     try {
       if (kind !== 'check' && !(await ensureSaved())) return setNotReady(true);
-      if (kind === 'start' && (await startIdVerification()) === 'opened') setOpened(attempt.eventAt);
+      if (!active.current || !uid) return;
+      if (kind === 'start' && (await startIdVerification(uid, () => active.current)) === 'opened') setOpened(attempt.eventAt);
       if (kind !== 'save' && !(await refreshId())) setErr(OFFLINE);
     } catch (e) {
+      const f = e instanceof IdStartError ? startFailure(e.code) : null;
+      if (f?.service) setSvc((c) => ({ service: f.service!, consent: c?.consent ?? 'unknown' })); // e.g. the pilot list changed since the screen opened
+      else if (f?.consent) setSvc((c) => ({ service: c?.service ?? { kind: 'network' }, consent: f.consent! }));
       if (isProfileNotReadyError(e)) setNotReady(true);
+      else if (f?.service) setErr('');
       else setErr(e instanceof Error ? e.message : 'Couldn’t start verification.');
     } finally {
       inFlight.current = false;
       setBusy(null);
     }
-  }, [refreshId, ensureSaved, attempt.eventAt]);
+  }, [refreshId, ensureSaved, attempt.eventAt, uid]);
 
   if (!app.authReady) return <ActivityIndicator color={C.accent} accessibilityLabel="Loading your account" />;
   if (!signedIn) {
@@ -134,7 +161,7 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
       </View>
     );
   }
-  if (!mode) return <ActivityIndicator color={C.accent} accessibilityLabel="Checking the verification service" />;
+  if (!svc) return <ActivityIndicator color={C.accent} accessibilityLabel="Checking the verification service" />;
 
   const testResult = status === 'test_verified' ? (
     <View style={{ gap: S.sm }}>
@@ -143,19 +170,20 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
     </View>
   ) : null;
 
-  if (!mode.available) {
+  const service = svc.service;
+  if (service.kind !== 'ready') {
     return (
       <View style={{ gap: S.md }}>
         {testResult}
         <View accessibilityRole="alert">
-          <Note tone="warn" icon="construct-outline">
-            Real ID verification is unavailable right now: the verification service isn’t set up on Connected’s server. Real people, requests, chats and events stay locked until it is. You can still explore demo mode.
-          </Note>
+          <Note tone="warn" icon={service.kind === 'network' ? 'cloud-offline-outline' : 'construct-outline'}>{serviceMessage(service.kind, CONTACT_LINE)}</Note>
         </View>
+        {service.kind === 'sign_in' ? <Button label="Sign in again" icon="log-in-outline" onPress={onSignIn ?? (() => router.push('/auth'))} /> : null}
         <Button label="Check again" icon="refresh" variant="secondary" onPress={loadMode} />
       </View>
     );
   }
+  const mode = { test: service.test };
 
   const testMode = mode.test ? (
     <View style={{ gap: S.sm }}>
@@ -176,6 +204,8 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
   const draftNote = issue?.draft ? issue.message : null;
   const saveProblem = status === 'pending' ? null : (issue?.draft ? null : issue) ?? (notReady ? { message: NOT_SAVED_MESSAGE, rejected: false } : null);
   const settingUp = !ready && status !== 'pending';
+  // This account must have its own saved Terms/18+ acceptance before any session is created. Explained, never a silently disabled button.
+  const needsConsent = status !== 'pending' && consentState !== 'yes';
   const editProfile = onEditProfile ?? (() => router.push({ pathname: '/onboarding', params: { edit: 'profile' } }));
   const primary =
     status === 'pending' ? 'Check status'
@@ -189,7 +219,7 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
     <View style={{ gap: S.md }}>
       {testMode}
       {testResult}
-      {showIntro ? <Intro consent={consent} onConsent={() => setConsent((v) => !v)} /> : null}
+      {needsConsent ? null : showIntro ? <Intro consent={consent} onConsent={() => setConsent((v) => !v)} /> : null}
       {status === 'canceled' && !capturing ? <Note icon="close-circle-outline">Your last check was canceled or expired. Start a new one when you’re ready.</Note> : null}
       {capturing ? <Note icon="open-outline">Finish the ID and selfie steps in your browser. Closed it early? Tap Continue verification to pick up where you left off. We check for your result automatically.</Note> : null}
       {status === 'started' && !capturing ? <Note icon="hourglass-outline">You started a check but haven’t finished it. Pick up where you left off.</Note> : null}
@@ -211,7 +241,32 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
           <Button label="Try again" icon="refresh" variant="secondary" small loading={busy === 'save'} disabled={!!busy} onPress={() => run('save')} />
         </>
       ) : null}
-      {saveProblem ? (
+      {needsConsent ? (
+        <ConsentCard
+          unknown={consentState === 'unknown'}
+          agree={agree}
+          onAgree={() => setAgree((v) => !v)}
+          busy={busy === 'consent'}
+          disabled={!!busy}
+          onSave={async () => {
+            if (inFlight.current) return;
+            inFlight.current = true;
+            setBusy('consent');
+            setErr('');
+            try {
+              const ok = await app.acceptConsentNow();
+              if (ok) await loadMode();
+              else setErr('We couldn’t save that to your account. Check your connection and tap Save again.');
+            } catch {
+              setErr('We couldn’t save that to your account. Check your connection and tap Save again.');
+            } finally {
+              inFlight.current = false;
+              setBusy(null);
+            }
+          }}
+          onRetry={loadMode}
+        />
+      ) : saveProblem ? (
         <>
           <View accessibilityRole="alert">
             <Note tone="warn" icon="alert-circle-outline">{saveProblem.message}</Note>
@@ -224,12 +279,12 @@ export function IdVerifyPanel({ onDone, onSignIn, onEditProfile }: { onDone?: ()
           label={primary}
           icon={status === 'pending' ? 'refresh' : 'camera-outline'}
           loading={status === 'pending' ? busy === 'check' : busy === 'start' || settingUp}
-          disabled={!!busy || settingUp || (showIntro && !consent) || !canStartIdCheck(app.consent)}
-          accessibilityHint={!canStartIdCheck(app.consent) ? 'Confirm you are 18 or older when you sign in or create your account first.' : showIntro && !consent ? 'Agree to the consent statement above first.' : 'Opens Stripe’s verification page in your browser.'}
+          disabled={!!busy || settingUp || (showIntro && !consent)}
+          accessibilityHint={showIntro && !consent ? 'Agree to the consent statement above first.' : 'Opens Stripe’s verification page in your browser.'}
           onPress={() => run(status === 'pending' ? 'check' : 'start')}
         />
       )}
-      {status !== 'pending' && (capturing || !notStarted) ? (
+      {status !== 'pending' && !needsConsent && (capturing || !notStarted) ? (
         <Button label="Check status" icon="refresh" variant="secondary" loading={busy === 'check'} disabled={!!busy} onPress={() => run('check')} />
       ) : null}
     </View>
@@ -276,6 +331,39 @@ function Intro({ consent, onConsent }: { consent: boolean; onConsent: () => void
           I agree that Stripe may collect and process my ID and selfie, including face matching, to verify my identity for Connected.
         </Text>
       </Pressable>
+    </View>
+  );
+}
+
+/** The account has no saved (or current) Terms/18+ acceptance on the server: ask here, save to THIS account, then continue. */
+function ConsentCard({ unknown, agree, onAgree, busy, disabled, onSave, onRetry }: {
+  unknown: boolean; agree: boolean; onAgree: () => void; busy: boolean; disabled: boolean; onSave: () => void; onRetry: () => void;
+}) {
+  if (unknown) {
+    return (
+      <View style={{ gap: S.md }}>
+        <View accessibilityRole="alert">
+          <Note tone="warn" icon="cloud-offline-outline">We couldn’t check your Terms and age confirmation on the server just now, so the ID check can’t start yet. Check your connection and try again.</Note>
+        </View>
+        <Button label="Check again" icon="refresh" disabled={disabled} onPress={onRetry} />
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: S.md }}>
+      <Note icon="document-text-outline">Before the ID check, your account needs to confirm your age and accept our Terms. Each account confirms this itself; it isn’t carried over from another account on this phone.</Note>
+      <Pressable
+        onPress={onAgree}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: agree }}
+        accessibilityLabel={`I am ${LEGAL.minAge} or older and I accept the Terms of Service and Privacy Policy`}
+        style={{ flexDirection: 'row', gap: S.md, alignItems: 'flex-start', padding: S.md, borderRadius: R.md, borderWidth: 1, borderColor: agree ? C.accent : C.line2, backgroundColor: C.surface, minHeight: 44 }}
+      >
+        <Ionicons name={agree ? 'checkbox' : 'square-outline'} size={22} color={agree ? C.accent : C.ink3} />
+        <Text style={[T.body, { flex: 1, fontSize: 15, lineHeight: 21 }]}>I’m {LEGAL.minAge} or older and I accept the Terms of Service and Privacy Policy.</Text>
+      </Pressable>
+      <LegalLinks ids={['terms', 'privacy']} />
+      <Button label="Save and continue" icon="checkmark" loading={busy} disabled={!agree || disabled} onPress={onSave} accessibilityHint={agree ? 'Saves your acceptance to your account.' : 'Tick the box above first.'} />
     </View>
   );
 }

@@ -78,9 +78,9 @@ export default function Onboarding() {
     app.setResumeAt(null);
     router.replace('/');
   }
-  function afterAccount() {
+  function afterAccount(hasProfile?: boolean) {
     setConfirmNote('');
-    if (accountOnly) return toIdStep();
+    if (accountOnly && hasProfile) return toIdStep();
     setPhase('steps');
     go(0);
   }
@@ -191,7 +191,7 @@ export default function Onboarding() {
                 setConfirmNote('Check your email and tap the confirmation link, then sign in below.');
                 return;
               }
-              afterAccount();
+              afterAccount(r.hasProfile);
             }}
           />
           {accountOnly ? null : (
