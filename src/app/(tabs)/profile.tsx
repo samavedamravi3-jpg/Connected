@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { LegalLinks } from '@/components/Legal';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
 import { Avatar, Button, Card, ChipGroup, KV, Note, Row, Section, Segmented, Tag } from '@/components/ui';
 import { ProfileCover } from '@/components/ProfileCover';
 import { ResumeExperienceCard } from '@/components/ResumeExperienceCard';
@@ -13,6 +13,7 @@ import { notificationState, turnOnNearbyAlerts, type NotifState } from '@/lib/ne
 import { COOLDOWN_OPTIONS_H, LOCATION_ROUNDING, POLICY_DEFAULTS, RADIUS_OPTIONS_MI } from '@/lib/nearbyPolicy';
 import type { AvailabilityId } from '@/data/types';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { inviteMessage } from '@/lib/invite';
 import { doorState, fullName } from '@/lib/match';
 import { pickCoverPhoto, pickProfilePhoto, removeProfilePhoto } from '@/lib/photo';
 import { fmtWindow } from '@/lib/time';
@@ -236,6 +237,12 @@ export default function ProfileTab() {
         </View>
       </Section>
 
+      <Section title="Invite people">
+        <Card>
+          <Text style={T.small}>Connected works best with people you know. Invitees make their own account, accept the Terms and complete their own ID check.</Text>
+          <Button label="Invite a friend" icon="share-outline" variant="secondary" onPress={() => Share.share({ message: inviteMessage() })} />
+        </Card>
+      </Section>
       <Section title="Open Door" right={<Button label="Offer one" small icon="add-outline" onPress={() => router.push('/open-door')} />}>
         <Text style={T.muted}>Offer a short, in-person chat at a public place and time you choose. Only people you pick can see where.</Text>
         {active.map((d) => (
