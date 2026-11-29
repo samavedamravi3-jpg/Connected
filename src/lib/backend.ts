@@ -456,6 +456,12 @@ export async function recordConsentRemote(termsVersion: string, privacyVersion: 
   if (error) throw error;
 }
 
+/** This account's saved Terms/18+ acceptance. `error` = the read failed (not "no row"). */
+export async function fetchMyConsent(userId: string): Promise<{ error: boolean; row: { adult_confirmed: boolean; terms_version: string; privacy_version: string } | null }> {
+  const { data, error } = await db().from('consents').select('adult_confirmed, terms_version, privacy_version').eq('user_id', userId).maybeSingle();
+  return { error: !!error, row: data ?? null };
+}
+
 export type DeleteResult = { ok: true; stripe: 'redaction_requested' | 'none'; sessions?: number };
 
 /**

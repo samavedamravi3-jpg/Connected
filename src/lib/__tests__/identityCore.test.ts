@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import {
-  captureFor, createKey, decide, isRealMember, parseSessionEvent, providerMode, resumeAction, reusable, sessionParams, statusFromStripe, verifyStripeSignature, SESSION_MAX_AGE_MS, type Row, type SessionEvent,
+  captureFor, consentGate, createKey, decide, idAvailability, isPilotUser, isRealMember, pilotUserIds, MAX_PILOT_USERS, parseSessionEvent, providerMode, resumeAction, reusable, sessionParams, statusFromStripe, verifyStripeSignature, SESSION_MAX_AGE_MS, type Row, type SessionEvent,
 } from '../../../supabase/functions/_shared/identityCore.ts';
 import { idErrorMessage, stillCapturing, toIdStatus } from '../idStatus';
 
@@ -236,4 +236,64 @@ test('browser trip: lasts until a newer Stripe event, also when retrying from re
   assert.equal(stillCapturing('2026-11-16T19:27:03Z', 'started', null), true, 'canceled/old row replaced by a new session');
   assert.equal(stillCapturing(null, 'pending', '2026-11-16T19:40:00Z'), false, 'processing ends it');
   assert.equal(stillCapturing(null, 'verified', null), false);
+});
+
+const FOUNDER = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
+const THIRD = '33333333-3333-4333-8333-333333333333';
+const base = { secretKey: 'sk_live_x', webhookSecret: 'whsec_x', liveEnabled: 'true' };
+
+test('pilot list: founder singleton still works, the new list adds users, nothing set enables nobody', () => {
+  assert.equal(pilotUserIds({}).size, 0);
+  assert.equal(isPilotUser(FOUNDER, {}), false);
+  assert.equal(isPilotUser(FOUNDER, { pilotUserId: FOUNDER }), true, 'backward compatible');
+  const both = { pilotUserId: FOUNDER, pilotUserIds: `${OTHER}, ${THIRD};` };
+  assert.deepEqual([...pilotUserIds(both)].sort(), [FOUNDER, OTHER, THIRD].sort());
+  assert.equal(isPilotUser(OTHER.toUpperCase(), both), true, 'case-insensitive');
+});
+
+test('pilot list ignores anything that is not a UUID, so a typo or an email enables nobody', () => {
+  assert.equal(pilotUserIds({ pilotUserIds: 'kartik@example.com, 123, , not-a-uuid' }).size, 0);
+  assert.equal(pilotUserIds({ pilotUserId: '*' }).size, 0);
+  assert.equal(pilotUserIds({ pilotUserIds: `${OTHER}x` }).size, 0);
+});
+
+test('pilot list is capped', () => {
+  const many = Array.from({ length: MAX_PILOT_USERS + 10 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`).join(',');
+  assert.equal(pilotUserIds({ pilotUserIds: many }).size, MAX_PILOT_USERS);
+});
+
+test('availability reasons are distinct: not configured, live switched off, not in the pilot, ok', () => {
+  assert.deepEqual(idAvailability({}, FOUNDER), { available: false, test: false, reason: 'not_configured' });
+  assert.equal(idAvailability({ secretKey: 'sk_test_x' }, FOUNDER).reason, 'not_configured', 'no webhook secret');
+  assert.equal(idAvailability({ secretKey: 'pk_live_x', webhookSecret: 'w' }, FOUNDER).reason, 'not_configured', 'not a secret key');
+  assert.deepEqual(idAvailability({ secretKey: 'sk_test_x', webhookSecret: 'w' }, OTHER), { available: true, test: true, reason: 'ok' });
+  assert.equal(idAvailability({ ...base, liveEnabled: undefined }, FOUNDER).reason, 'live_disabled');
+  assert.equal(idAvailability({ ...base, liveEnabled: 'yes' }, FOUNDER).reason, 'live_disabled', 'only the exact word true');
+  assert.deepEqual(idAvailability({ ...base, pilotUserId: FOUNDER }, OTHER), { available: false, test: false, reason: 'pilot_restricted' });
+  assert.deepEqual(idAvailability({ ...base, pilotUserId: FOUNDER }, FOUNDER), { available: true, test: false, reason: 'ok' });
+  assert.equal(idAvailability({ ...base, pilotUserId: FOUNDER, pilotUserIds: OTHER }, OTHER).available, true, 'listed user');
+  assert.equal(idAvailability({ ...base, pilotUserId: FOUNDER, pilotUserIds: OTHER }, THIRD).reason, 'pilot_restricted');
+  assert.equal(idAvailability(base, FOUNDER).reason, 'pilot_restricted', 'live on with an empty list opens for nobody');
+});
+
+test('availability agrees with the older providerMode on available/test', () => {
+  for (const env of [{}, { secretKey: 'sk_test_x', webhookSecret: 'w' }, { ...base, pilotUserId: FOUNDER }, { ...base, liveEnabled: 'false' }]) {
+    const m = providerMode(env);
+    const a = idAvailability(env, FOUNDER);
+    assert.equal(a.test, m.test);
+    if (!m.available) assert.equal(a.available, false);
+  }
+});
+
+test('consent gate: this account needs an adult confirmation on the server; a read error is not "no"', () => {
+  const ok = { adult_confirmed: true, terms_version: '2026-11-27', privacy_version: '2026-11-27' };
+  assert.equal(consentGate(ok, false), 'ok');
+  assert.equal(consentGate(null, false), 'consent_required');
+  assert.equal(consentGate({ ...ok, adult_confirmed: false }, false), 'consent_required');
+  assert.equal(consentGate({ ...ok, adult_confirmed: 'true' }, false), 'consent_required', 'strictly boolean true');
+  assert.equal(consentGate({ ...ok, terms_version: '' }, false), 'consent_required');
+  assert.equal(consentGate({ ...ok, privacy_version: undefined }, false), 'consent_required');
+  assert.equal(consentGate(ok, true), 'consent_unavailable', 'could not read: fail closed, but say it is the server');
+  assert.equal(consentGate(null, true), 'consent_unavailable');
 });

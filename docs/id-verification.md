@@ -101,4 +101,13 @@ A real ID and selfie in test mode is **not** a real check: Stripe documents only
 No critical/high issues. Medium: hidden users stayed members (fixed in `20261123180000_real_member_not_hidden.sql`, **not yet applied**; assert added to `supabase/tests/id_gate.sql`). Known limits, deferred: nothing ties one real person to one account (no identity hash), and no per-user cap on session creation (set a Stripe usage alert).
 
 ## Live pilot restriction
-The deployed `identity` function only opens live Stripe sessions for the user whose id equals the `IDENTITY_LIVE_PILOT_USER_ID` function secret (test mode is unaffected). The value is set in Supabase, never in Git. Remove the check in `supabase/functions/identity/index.ts` to open live checks to everyone.
+The `identity` function only opens live Stripe sessions for accounts on the pilot list (test mode is unaffected). The list is two function secrets, set in Supabase and never in Git:
+- `IDENTITY_LIVE_PILOT_USER_ID`: the founder account (kept for compatibility).
+- `IDENTITY_LIVE_PILOT_USER_IDS` (optional): more accounts, as comma-separated Supabase user UUIDs, at most 25. Entries that are not UUIDs (an email, a typo) are ignored, so a bad value enables nobody. Unset both and nobody can start a live check.
+
+Adding a person means adding their account UUID (never guessed from a name or email) to that secret and redeploying nothing: the function reads it on each call. Removing the check entirely is a code change and the public-launch decision.
+
+What the app shows is driven by the server's reason: `not_configured` (no Stripe key or webhook secret), `live_disabled` (live key but `IDENTITY_LIVE_ENABLED` is not `true`), `pilot_restricted` (live on, account not listed). A failed status call is shown as a network problem to retry, never as "not set up".
+
+## Terms and 18+ consent
+Consent belongs to the signed-in account: `public.consents` (written only by `record_consent`). The `identity` function reads the caller's own row and returns 403 `consent_required` (503 `consent_unavailable` if it cannot read) before it creates or resumes any session. The app asks inside the ID screen for any account with no current saved acceptance, and never reuses an acceptance saved for another account on the same phone. Deploy order: apply the consent migration first, then this function, or every check fails closed with `consent_unavailable`.

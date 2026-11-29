@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AuthFailure, RESEND_COOLDOWN_S } from '@/lib/authErrors';
-import { consentCurrent } from '@/lib/consent';
+import { consentPending } from '@/lib/consent';
 import { LEGAL } from '@/legal/config';
 import { useApp } from '@/state/AppState';
 import { LegalLinks } from './Legal';
@@ -23,8 +23,9 @@ export function AuthForm({ mode, onDone, onSwitchMode }: Props) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  // Nothing is pre-ticked. Needed for sign-up, and for sign-in on a phone with no current acceptance on record.
-  const needsAgree = !consentCurrent(app.consent);
+  // Nothing is pre-ticked. Asked on every sign-up and sign-in unless a fresh acceptance is already waiting for an account:
+  // an acceptance saved for one account is never reused for another. A returning account's saved acceptance lives on the server.
+  const needsAgree = !consentPending(app.consent);
   const [agree, setAgree] = useState(false);
 
   const inFlight = useRef(false); // state is async, so a tap plus the keyboard's Return could both get through `busy`

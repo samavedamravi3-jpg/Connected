@@ -6,7 +6,7 @@ import type { ConnectionRequest, Experience, IncomingRequest, LatLng, Message, O
 import {
   blockRemote, deleteMyPhoto, fetchHiddenEventIds, loadNearbyAlertPrefs, saveNearbyAlertPrefs, fetchMessages, fetchMyExperiences, syncMyExperiences, fetchMyRequests, fetchPeopleByIds, isRemoteId, loadMyDraft, loadMyRow, muteRemote, myRow, reportEventRemote, reportRemote, rowToMine, saveMyRow, unmuteRemote, type MyRow,
   sendRemoteMessage, sendRemoteRequest, setRemoteRequestStatus, subscribeToMine, unblockRemote, uploadMyPhoto, type RemoteMessage, type RemoteRequest,
-  deleteMyAccount, recordConsentRemote,
+  deleteMyAccount, fetchMyConsent, recordConsentRemote,
 } from '@/lib/backend';
 import { EXP_LIMITS, sortExperiences } from '@/lib/experience';
 import { cleanPrefLists, uniqueLabels } from '@/lib/lists';
@@ -14,7 +14,7 @@ import { assertClean } from '@/lib/moderation';
 import { RADIUS_OPTIONS_MI } from '@/lib/nearbyPolicy';
 import { fetchIdStatus, type IdStatus } from '@/lib/idVerification';
 import { authMessage } from '@/lib/authErrors';
-import { makeConsent, needsConsentSync, type ConsentRecord } from '@/lib/consent';
+import { isForeignConsent, makeConsent, needsConsentSync, serverConsentState, type ConsentRecord, type ServerConsent } from '@/lib/consent';
 import { setAiAllowed } from '@/lib/aiConsent';
 import { warn } from '@/lib/log';
 import { photoSyncAction } from '@/lib/avatar';
@@ -165,8 +165,13 @@ type Ctx = Omit<AppData, 'requests' | 'messages'> & {
   restoreEvents: () => void;
   reset: () => Promise<void>;
   consent: ConsentRecord | null;
-  /** Records acceptance of the current Terms and Privacy Policy (and the 18+ confirmation) with the version and time. */
+  /** Records acceptance of the current Terms and Privacy Policy (and the 18+ confirmation) with the version and time. Saved to the account that signs in next. */
   acceptTerms: () => void;
+  /** What the server holds for the signed-in account: 'yes' = current Terms and 18+ saved; 'no' = ask; 'unknown' = couldn't check (retry). */
+  serverConsent: ServerConsent;
+  refreshConsent: () => Promise<void>;
+  /** Signed in already: saves the acceptance to THIS account right now. Resolves false if the server didn't take it. */
+  acceptConsentNow: () => Promise<boolean>;
   aiShare: boolean;
   setAiShare: (v: boolean) => void;
   /** Server-side deletion after re-entering the password. Clears this phone afterwards. Throws an Error whose message is a code. */
@@ -211,14 +216,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setAiAllowed(data.aiShare === true);
   }, [data.aiShare]);
-  // Save the Terms acceptance to the account once there is one (the server stamps its own time).
+  // What the server holds for THIS account. Local data never counts as consent: it only carries a fresh acceptance to the account that signs in next.
+  const [consentRead, setConsentRead] = useState<{ uid: string; state: ServerConsent } | null>(null);
+  const serverConsent: ServerConsent = consentRead && consentRead.uid === sessionUserId ? consentRead.state : 'unknown'; // never another account's answer
+  const refreshConsent = useCallback(async () => {
+    if (!sessionUserId) return;
+    const r = await fetchMyConsent(sessionUserId).catch(() => ({ error: true, row: null }));
+    setConsentRead({ uid: sessionUserId, state: r.error ? 'unknown' : serverConsentState(r.row) });
+  }, [sessionUserId]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    refreshConsent();
+  }, [refreshConsent]);
+  // Save a fresh Terms acceptance to the account that signs in next (the server stamps its own time). A record already
+  // saved for another account is never re-saved for this one (and is hidden below).
   const consentRec = data.consent;
   useEffect(() => {
     if (!needsConsentSync(consentRec, sessionUserId)) return;
     recordConsentRemote(consentRec!.termsVersion, consentRec!.privacyVersion)
-      .then(() => setData((d) => (d.consent ? { ...d, consent: { ...d.consent, syncedFor: sessionUserId } } : d)))
+      .then(() => {
+        setData((d) => (d.consent ? { ...d, consent: { ...d.consent, syncedFor: sessionUserId } } : d));
+        return refreshConsent();
+      })
       .catch((e) => warn('Could not save consent', e));
-  }, [consentRec, sessionUserId]);
+  }, [consentRec, sessionUserId, refreshConsent]);
   useEffect(() => {
     if (!sessionUserId) return;
     fetchHiddenEventIds().then(setRemoteHiddenEvents).catch(() => {});
@@ -618,8 +639,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       muteHost: (host) => setData((d) => ({ ...d, mutedHosts: d.mutedHosts.includes(host) ? d.mutedHosts : [...d.mutedHosts, host] })),
       restoreEvents: () => setData((d) => ({ ...d, hiddenEvents: [], mutedHosts: [] })),
-      consent: data.consent ?? null,
+      consent: isForeignConsent(data.consent, sessionUserId) ? null : data.consent ?? null,
       acceptTerms: () => setData((d) => ({ ...d, consent: makeConsent() })),
+      serverConsent,
+      refreshConsent,
+      acceptConsentNow: async () => {
+        if (!sessionUserId) return false;
+        const c = makeConsent();
+        try {
+          await recordConsentRemote(c.termsVersion, c.privacyVersion);
+        } catch (e) {
+          warn('Could not save consent', e);
+          return false;
+        }
+        setData((d) => ({ ...d, consent: { ...c, syncedFor: sessionUserId } }));
+        await refreshConsent();
+        return true;
+      },
       aiShare: data.aiShare === true,
       setAiShare: (v) => setData((d) => ({ ...d, aiShare: v })),
       deleteAccount: async (password) => {
@@ -636,7 +672,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setData(fresh());
       },
     }),
-    [data, merged, hydrated, now, here, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, refreshId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
+    [data, merged, hydrated, now, here, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, refreshId, serverConsent, refreshConsent, sessionUserId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

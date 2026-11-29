@@ -5,7 +5,7 @@
  */
 import { Alert, Linking } from 'react-native';
 import { router } from 'expo-router';
-import { toIdStatus, type IdStatus } from './idStatus';
+import { interpretServiceStatus, startFailure, toIdStatus, type ConsentGate, type IdService, type IdStatus } from './idStatus';
 import { supabase } from './supabase';
 
 export type { IdStatus };
@@ -27,14 +27,19 @@ export async function fetchIdAttempt(userId: string): Promise<{ lastError: strin
 }
 
 /**
- * Is an ID provider configured on the server, and is it Stripe test mode? Any failure reads as unavailable.
- * Only `available && !test` (live mode) can unlock Connected.
+ * What the server says about the ID service for this account, and about this account's saved Terms/18+ acceptance.
+ * A failed call is a `network` state to retry, never "not set up". Only a `ready` result with test=false (live mode) can unlock Connected.
  */
-export async function idServerMode(): Promise<{ available: boolean; test: boolean }> {
-  if (!supabase) return { available: false, test: false };
+export async function idServiceStatus(): Promise<{ service: IdService; consent: ConsentGate | 'unknown' }> {
+  if (!supabase) return { service: { kind: 'not_configured' }, consent: 'unknown' };
   const { data, error } = await supabase.functions.invoke('identity', { body: { action: 'status' } });
-  const d = data as { available?: boolean; test?: boolean } | null;
-  return error ? { available: false, test: false } : { available: !!d?.available, test: !!d?.test };
+  const status = (error as { context?: { status?: number } } | null)?.context?.status;
+  return interpretServiceStatus(error ? { status } : null, data as never);
+}
+
+/** An error from starting a check that carries the server's code, so the screen can react to it. */
+export class IdStartError extends Error {
+  constructor(message: string, readonly code: string | null) { super(message); }
 }
 
 /**
@@ -45,14 +50,14 @@ export async function startIdVerification(): Promise<'opened' | 'processing'> {
   if (!supabase) throw new Error('Accounts aren’t set up in this build.');
   const { data, error } = await supabase.functions.invoke('identity', { body: { action: 'session' } });
   if (error) {
-    let msg = 'Couldn’t start verification. Try again later.';
+    let code: string | null = null;
     try {
       const body = await (error as { context?: Response }).context?.json();
-      msg = body?.error === 'unavailable' ? 'Verification currently unavailable.' : body?.error ?? msg;
+      code = typeof body?.error === 'string' ? body.error : null;
     } catch {
-      /* keep the default */
+      /* no readable body: a network or gateway failure */
     }
-    throw new Error(msg);
+    throw new IdStartError(startFailure(code).message || 'Couldn’t start verification. Try again.', code);
   }
   const d = data as { url?: string; state?: string } | null;
   if (d?.state === 'processing') return 'processing';
