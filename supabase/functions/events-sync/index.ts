@@ -1,0 +1,31 @@
+// Edge function: refresh external_events from UNC Charlotte's calendar feed (logic and failure rules: _shared/eventsSync.ts).
+// Auth: verify_jwt is OFF because the caller is pg_cron, which holds a narrow scheduler secret (Vault: events_sync_secret),
+// not a JWT. The secret is checked in the database (events_sync_authorized); it can do nothing except run this sync.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { UNCC_ORIGIN, UNCC_SOURCE } from '../_shared/eventsCore.ts';
+import { runSync, type SyncDb } from '../_shared/eventsSync.ts';
+
+const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const DAYS = 60;
+const UA = 'Connected-event-sync/1.0 (connectedks@gmail.com)';
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
+  const secret = req.headers.get('x-sync-secret') ?? '';
+  const client = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  const { data: ok, error } = secret ? await client.rpc('events_sync_authorized', { token: secret }) : { data: false, error: null };
+  if (error || ok !== true) return json(401, { error: 'unauthorized' });
+
+  const db: SyncDb = {
+    upsertEvents: async (rows) => await client.from('external_events').upsert(rows, { onConflict: 'source,source_id' }),
+    cancelUnseen: async (stamp) => await client.from('external_events').update({ status: 'cancelled' }).eq('source', UNCC_SOURCE).eq('curated', false).eq('status', 'live').lt('last_seen_at', stamp).gt('ends_at', stamp),
+    prune: async (cutoff) => await client.from('external_events').delete().lt('ends_at', cutoff),
+    writeSource: async (row) => await client.from('event_sources').upsert(row),
+  };
+  const fetchPage = async (page: number) => {
+    const res = await fetch(`${UNCC_ORIGIN}/api/2/events?days=${DAYS}&pp=100&page=${page}`, { headers: { 'User-Agent': UA } });
+    return res.ok ? await res.json() : null;
+  };
+  const r = await runSync(db, fetchPage, { now: () => new Date(), sleep: (ms) => new Promise((x) => setTimeout(x, ms)) });
+  return json(r.status, r.body);
+});

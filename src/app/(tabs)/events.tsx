@@ -20,6 +20,7 @@ import { dayLabel, fmtTime } from '@/lib/time';
 import { useApp } from '@/state/AppState';
 import { C, F, R, S, T } from '@/theme';
 import { warn } from '@/lib/log';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
 
 type When = 'any' | 'week' | 'month';
 type Page = 'foryou' | 'week' | 'circles' | 'saved';
@@ -171,7 +172,7 @@ export default function Events() {
           : !all
             ? failed ? 'Couldn’t load events. Pull down to retry.' : 'Finding events in Charlotte…'
             : res && res.liveCount && !locked
-              ? `${list.length} events · live from Meetup & Devpost · updated ${fmtTime(res.fetchedAt)}`
+              ? `${list.length} events · from listed sources · updated ${fmtTime(res.fetchedAt)}`
               : `${list.length} events${withDemo ? ' · includes demo events' : ''}`}
       </Text>
 
@@ -213,20 +214,20 @@ export default function Events() {
         <View style={styles.empty}>
           <Ionicons name={view === 'locked' || view === 'savedLocked' ? 'lock-closed-outline' : cat === 'saved' ? 'bookmark-outline' : 'calendar-clear-outline'} size={28} color={C.ink3} />
           <Text style={T.h3}>
-            {view === 'locked' ? 'Live events are locked' : view === 'savedLocked' ? 'Your saved events are locked' : view === 'savedEmpty' ? 'Nothing saved yet' : view === 'noLive' ? 'No live events loaded' : 'Nothing matches'}
+            {view === 'locked' ? 'Live events are locked' : view === 'savedLocked' ? 'Your saved events are locked' : view === 'savedEmpty' ? 'Nothing saved yet' : view === 'noLive' ? 'No upcoming listings yet' : 'Nothing matches'}
           </Text>
           <Text style={[T.small, { textAlign: 'center' }]}>
             {view === 'locked'
-              ? 'Unlock them with the step above, or turn on demo events to look around.'
+              ? `Unlock them with the step above${DEMO_ALLOWED ? ', or turn on demo events to look around' : ''}.`
               : view === 'savedLocked'
                 ? 'They’re still saved. They show here again once you finish the step above.'
                 : view === 'savedEmpty'
                   ? 'Tap the bookmark on any event to keep it here.'
                   : view === 'noLive'
-                    ? 'Meetup and Devpost could not be reached. Pull down to retry, or turn on demo events.'
+                    ? 'We list events from UNC Charlotte’s official calendar. None are upcoming right now, or the calendar hasn’t synced yet. Pull down to retry.'
                     : 'Try a wider distance or another date.'}
           </Text>
-          {(view === 'noLive' || view === 'locked') && !withDemo ? (
+          {DEMO_ALLOWED && (view === 'noLive' || view === 'locked') && !withDemo ? (
             <Button label="Show demo events" small onPress={() => setDemo(true)} style={{ marginTop: S.sm }} />
           ) : null}
         </View>

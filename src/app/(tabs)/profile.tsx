@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { LegalLinks } from '@/components/Legal';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
 import { Avatar, Button, Card, ChipGroup, KV, Note, Row, Section, Segmented, Tag } from '@/components/ui';
 import { ProfileCover } from '@/components/ProfileCover';
 import { ResumeExperienceCard } from '@/components/ResumeExperienceCard';
@@ -12,6 +12,8 @@ import { dataSource } from '@/data/source';
 import { notificationState, turnOnNearbyAlerts, type NotifState } from '@/lib/nearbyAlerts';
 import { COOLDOWN_OPTIONS_H, LOCATION_ROUNDING, POLICY_DEFAULTS, RADIUS_OPTIONS_MI } from '@/lib/nearbyPolicy';
 import type { AvailabilityId } from '@/data/types';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { inviteMessage } from '@/lib/invite';
 import { doorState, fullName } from '@/lib/match';
 import { pickCoverPhoto, pickProfilePhoto, removeProfilePhoto } from '@/lib/photo';
 import { fmtWindow } from '@/lib/time';
@@ -159,7 +161,7 @@ export default function ProfileTab() {
               </View>
               <Text style={T.small}>
                 {prefs.shareMode === 'area'
-                  ? 'Your profile is saved to your account. People see your neighborhood on the map, never your exact location.'
+                  ? 'Your profile is saved to your account. People see only your rough area on the map (about 1 km).'
                   : 'Your profile is saved to your account. You chose public places only, so you appear in search but not on the map.'}
               </Text>
             </>
@@ -173,6 +175,8 @@ export default function ProfileTab() {
               </View>
             </>
           )}
+          {DEMO_ALLOWED ? (
+            <>
           <View style={styles.divider} />
           <View style={styles.switchRow}>
             <View style={{ flex: 1, gap: 2 }}>
@@ -181,6 +185,8 @@ export default function ProfileTab() {
             </View>
             <Switch value={app.showDemo} onValueChange={app.setShowDemoPeople} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Show demo people" />
           </View>
+            </>
+          ) : null}
         </Card>
         </Section>
       ) : null}
@@ -231,6 +237,12 @@ export default function ProfileTab() {
         </View>
       </Section>
 
+      <Section title="Invite people">
+        <Card>
+          <Text style={T.small}>Connected works best with people you know. Invitees make their own account, accept the Terms and complete their own ID check.</Text>
+          <Button label="Invite a friend" icon="share-outline" variant="secondary" onPress={() => Share.share({ message: inviteMessage() })} />
+        </Card>
+      </Section>
       <Section title="Open Door" right={<Button label="Offer one" small icon="add-outline" onPress={() => router.push('/open-door')} />}>
         <Text style={T.muted}>Offer a short, in-person chat at a public place and time you choose. Only people you pick can see where.</Text>
         {active.map((d) => (
@@ -263,7 +275,7 @@ export default function ProfileTab() {
         <View style={styles.switchRow}>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={T.label}>Show my rough area on the map</Text>
-            <Text style={T.small}>{prefs.shareMode === 'area' ? 'Members see you near your neighborhood (about 1 km), never your exact spot.' : 'Off: you appear in search, but not on anyone’s map.'}</Text>
+            <Text style={T.small}>{prefs.shareMode === 'area' ? 'Members see you only within about 1 km of your neighborhood. Your phone’s precise location is used on this device while the app is open.' : 'Off: you appear in search, but not on anyone’s map.'}</Text>
           </View>
           <Switch value={prefs.shareMode === 'area'} onValueChange={(v) => app.setPrefs({ shareMode: v ? 'area' : 'public' })} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Show my rough area on the map" />
         </View>
@@ -304,10 +316,12 @@ export default function ProfileTab() {
             <Note icon="information-circle-outline">
               Works only while Connected is open on the Map tab with live location on. It can’t alert you when the app is closed or in the background.
               {'\n\n'}Location is approximate: rounded to {LOCATION_ROUNDING}, so distances are rough (“within about half a mile”).
-              {'\n\n'}What’s shared: when you’re recommended to someone, they see your first name and last initial, a rough distance, and only the interests, skills or mentoring goal you both listed. Never your exact location, your experience or your resume. You must be ID-verified, in nearby discovery and sharing your rough area, and so must they.
+              {'\n\n'}What’s shared: when you’re recommended to someone, they see your first name and last initial, a rough distance, and only the interests, skills or mentoring goal you both listed. Not your precise location, your experience or your resume. You must be ID-verified, in nearby discovery and sharing your rough area, and so must they.
             </Note>
           </View>
         ) : null}
+        {DEMO_ALLOWED ? (
+          <>
         <View style={styles.divider} />
         <View style={styles.switchRow}>
           <View style={{ flex: 1, gap: 2 }}>
@@ -316,6 +330,8 @@ export default function ProfileTab() {
           </View>
           <Switch value={app.showDemoEvents} onValueChange={app.setShowDemoEvents} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Show demo events" />
         </View>
+          </>
+        ) : null}
       </Card>
       </Section>
 

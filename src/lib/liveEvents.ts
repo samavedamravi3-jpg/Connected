@@ -8,6 +8,14 @@ import { CHARLOTTE_CENTER } from '@/data/options';
 import type { CommunityEvent, EventCategory, FieldId } from '@/data/types';
 import { meetupPhotoUrl } from './eventImage';
 import { FIELD_QUERIES, classifyField } from './fieldClassifier';
+import { fetchExternalEvents } from './externalEvents';
+import { DEMO_ALLOWED } from './appConfig';
+
+/**
+ * Meetup's and Devpost's public endpoints answer without a key, but neither has granted Connected API access and their
+ * photos are not licensed to us. They stay off in production unless a build opts in (EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES=1).
+ */
+const UNOFFICIAL_SOURCES = DEMO_ALLOWED || process.env.EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES === '1';
 
 const MEETUP = 'https://api.meetup.com/gql-ext';
 const DEVPOST = 'https://devpost.com/api/hackathons';
@@ -189,6 +197,16 @@ export async function fetchLiveEvents(force = false): Promise<LiveResult> {
     }
   };
 
+  const official = await settle('Connected listings', fetchExternalEvents(), { events: [] as CommunityEvent[], freshAt: null as number | null });
+  if (!UNOFFICIAL_SOURCES) {
+    // A signed-in read that failed is an error; an empty table is just "no listings yet".
+    if (errors.length) throw new Error('events_unavailable'); // shown as "couldn't load", never as "no events"
+    const events = official.events.filter((e) => e.end > Date.now()).sort((a, b) => a.start - b.start);
+    events.forEach((e) => byId.set(e.id, e));
+    cache = { at: Date.now(), events, errors: [...new Set(errors)] };
+    return { events, errors: cache.errors, fetchedAt: official.freshAt ?? cache.at };
+  }
+
   const fields = Object.keys(FIELD_QUERIES) as FieldId[];
   // One search per field query, in small batches so Meetup is not hammered.
   const jobs = [
@@ -221,7 +239,7 @@ export async function fetchLiveEvents(force = false): Promise<LiveResult> {
 
   const seen = new Set<string>();
   const now = Date.now();
-  const events = [...meetupResults.flat(), ...localEvents, ...onlineEvents]
+  const events = [...official.events, ...meetupResults.flat(), ...localEvents, ...onlineEvents]
     .filter((e) => {
       // The same listing can come back from several searches, or twice under different ids.
       const key = `${e.title.toLowerCase()}|${new Date(e.start).toDateString()}`;

@@ -20,7 +20,7 @@ export type AlertsPanel = {
   radiusMi: number;
   /** Server problem finding nearby members, shown so a failure isn't silent. */
   error?: string | null;
-  demo: { value: boolean; onChange: (v: boolean) => void };
+  demo?: { value: boolean; onChange: (v: boolean) => void };
 };
 
 type Props = {
@@ -113,14 +113,16 @@ export function LayersSheet({ visible, onClose, looks, look, onLook, toggles, al
                 </Text>
               </View>
               {alerts.error ? <Text style={[styles.rowHint, { color: C.bad }]}>Couldn’t check for recommendations: {alerts.error}</Text> : null}
+              {alerts.demo ? (
               <View style={[styles.row, styles.rowBorder, { paddingHorizontal: 0 }]}>
-                <Ionicons name="flask-outline" size={20} color={alerts.demo.value ? C.accent : C.ink3} />
+                <Ionicons name="flask-outline" size={20} color={alerts.demo!.value ? C.accent : C.ink3} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowLabel}>Demo: simulate a nearby match</Text>
                   <Text style={styles.rowHint}>Demo only. Puts a sample person 0.2 mi away and shows a card labelled Demo (plus a Demo notification if allowed). Never a real member, never counted toward real alerts.</Text>
                 </View>
-                <Switch value={alerts.demo.value} onValueChange={alerts.demo.onChange} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Demo: simulate a nearby match" />
+                <Switch value={alerts.demo!.value} onValueChange={alerts.demo!.onChange} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Demo: simulate a nearby match" />
               </View>
+              ) : null}
             </View>
           ) : null}
           </ScrollView>

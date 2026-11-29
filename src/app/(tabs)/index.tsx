@@ -18,7 +18,8 @@ import { TextTabs } from '@/components/TextTabs';
 import { Avatar, Button, Chip } from '@/components/ui';
 import { HOTSPOTS, HOTSPOT_LEVELS, type Hotspot } from '@/data/hotspots';
 import { AREAS, CHARLOTTE_CENTER, GOALS, fieldLabel } from '@/data/options';
-import { clearSimulatedMatches, dataSource, simulateNearbyMatch } from '@/data/source';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { clearSimulatedMatches, dataSource, remoteFailed, simulateNearbyMatch } from '@/data/source';
 import type { CommunityEvent, LatLng, NearbyPerson } from '@/data/types';
 import { activeFilterCount, defaultFilters, isFreeToday, withinRange, type Filters } from '@/lib/filters';
 import { sortMyFieldFirst } from '@/lib/fieldClassifier';
@@ -196,11 +197,12 @@ export default function MapScreen() {
   // Everyone opted in within the pool radius of the search center; filtering happens locally.
   // Reloads when you sign in/out or toggle demo people, so real people appear right away.
   const sessionId = app.session?.userId ?? '';
+  const [loadFailed, setLoadFailed] = useState(false);
   const showDemo = app.showDemo;
   useEffect(() => {
     let alive = true;
     dataSource.listNearbyPeople(searchCenter, POOL_RADIUS_MI).then((ps) => {
-      if (alive) setLoaded({ center: searchCenter, people: ps });
+      if (alive) { setLoaded({ center: searchCenter, people: ps }); setLoadFailed(remoteFailed()); }
     });
     return () => { alive = false; };
   }, [searchCenter, sessionId, showDemo, refreshTick]);
@@ -313,7 +315,7 @@ export default function MapScreen() {
     nearby: paused ? (sim ? 1 : null) : closeBy,
     radiusMi: app.nearbyRadiusMi,
     error: recs.error,
-    demo: { value: !!sim, onChange: (v) => void toggleSim(v) },
+    demo: DEMO_ALLOWED ? { value: !!sim, onChange: (v) => void toggleSim(v) } : undefined,
   };
   const toggleAlerts = async () => {
     if (app.nearbyAlerts) return app.setNearbyAlerts(false);
@@ -374,7 +376,7 @@ export default function MapScreen() {
       ]);
     }
     if (visible) {
-      return Alert.alert(`Visible in ${visibleArea}`, 'People nearby see your rough area (about 1 km), never your exact location.', [
+      return Alert.alert(`Visible in ${visibleArea}`, 'People nearby see only your rough area (about 1 km).', [
         { text: 'Keep visible', style: 'cancel' },
         { text: 'Pause visibility', style: 'destructive', onPress: () => app.setPrefs({ discoverable: false }) },
       ]);
@@ -967,7 +969,7 @@ export default function MapScreen() {
                       ) : null}
                     </View>
                     <View style={styles.contactRight}>
-                      <Text style={styles.dist}>{p.distanceMi < 10 ? p.distanceMi.toFixed(1) : Math.round(p.distanceMi)} mi</Text>
+                      <Text style={styles.dist}>{approxDistance(p.distanceMi)}</Text>
                       <Text style={styles.travel}>{travelTime(p.distanceMi)}</Text>
                       {door ? <Text style={styles.doorText}>Open Door</Text> : isFreeToday(p) ? <Text style={styles.freeText}>Free today</Text> : null}
                     </View>
@@ -977,7 +979,8 @@ export default function MapScreen() {
             ListEmptyComponent={
           selected || hotspot || loading ? undefined : !people.length && tab !== 'doors' ? (
             <View style={styles.emptyCard} accessibilityLiveRegion="polite">
-              <Text style={styles.emptyTitle}>{realOnly ? 'No real members match yet' : 'No one matches here yet'}</Text>
+              <Text style={styles.emptyTitle}>{loadFailed ? 'Couldn’t load people' : realOnly ? 'No real members match yet' : 'No one matches here yet'}</Text>
+              {loadFailed ? <Text style={T.small}>We couldn’t reach Connected, so this list may be missing people. Check your connection; it retries on its own.</Text> : null}
               <Text style={T.small}>Active: {restrictions.join(' · ')}</Text>
               <Text style={T.small}>{realOnly && demoAvail ? 'Demo profiles are hidden. They are sample people, not real members.' : 'Try fewer filters or a wider distance.'}</Text>
               <View style={styles.emptyActions}>

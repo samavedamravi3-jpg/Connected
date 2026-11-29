@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEMO_INCOMING } from '@/data/demo';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
 import { dataSource, rememberPeople, setBackendUser, setShowDemo } from '@/data/source';
 import type { ConnectionRequest, Experience, IncomingRequest, LatLng, Message, OpenDoor, Prefs, Profile, RequestStatus } from '@/data/types';
 import {
@@ -75,7 +76,7 @@ export const emptyPrefs: Prefs = {
 const emptyProfile: Profile = { name: '', lastName: '', status: null, org: '', intro: '', offer: '', photoUri: null };
 
 const fresh = (): AppData => ({
-  onboarded: false, prefs: emptyPrefs, profile: emptyProfile, requests: [], messages: {}, incoming: DEMO_INCOMING, doors: [], savedEvents: [], blocked: [], muted: [], hiddenEvents: [], mutedHosts: [], showDemo: true, showDemoEvents: false, nearbyAlerts: false, nearbyRadiusMi: 1, nearbyCooldownH: 24, lastRead: {},
+  onboarded: false, prefs: emptyPrefs, profile: emptyProfile, requests: [], messages: {}, incoming: DEMO_ALLOWED ? DEMO_INCOMING : [], doors: [], savedEvents: [], blocked: [], muted: [], hiddenEvents: [], mutedHosts: [], showDemo: DEMO_ALLOWED, showDemoEvents: false, nearbyAlerts: false, nearbyRadiusMi: 1, nearbyCooldownH: 24, lastRead: {},
 });
 
 export const SAMPLE: Pick<AppData, 'prefs' | 'profile'> = {
@@ -280,7 +281,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           profile.name = first;
           profile.lastName = rest.join(' ');
         }
-        setData((d) => ({ ...d, ...saved, prefs: cleanPrefLists({ ...emptyPrefs, ...saved.prefs }), profile }));
+        setData((d) => ({
+          ...d, ...saved, prefs: cleanPrefLists({ ...emptyPrefs, ...saved.prefs }), profile,
+          // Production never carries demo state over from an older save or a development build.
+          ...(DEMO_ALLOWED ? {} : { showDemo: false, showDemoEvents: false, incoming: [] }),
+        }));
       })
       .catch(() => {})
       .finally(() => setHydrated(true));
@@ -291,7 +296,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [data, hydrated]);
 
   useEffect(() => {
-    setShowDemo(data.showDemo);
+    setShowDemo(DEMO_ALLOWED && data.showDemo);
   }, [data.showDemo]);
 
   // ---- Auth -------------------------------------------------------------------------------------
@@ -573,8 +578,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return { ...d, prefs: { ...d.prefs, experience: sortExperiences([...byId.values()]).slice(0, EXP_LIMITS.entries) } };
         }),
       removeExperience: (id) => setData((d) => ({ ...d, prefs: { ...d.prefs, experience: d.prefs.experience.filter((e) => e.id !== id) } })),
-      setShowDemoPeople: (v) => setData((d) => ({ ...d, showDemo: v })),
-      setShowDemoEvents: (v) => setData((d) => ({ ...d, showDemoEvents: v })),
+      setShowDemoPeople: (v) => setData((d) => ({ ...d, showDemo: DEMO_ALLOWED && v })),
+      setShowDemoEvents: (v) => setData((d) => ({ ...d, showDemoEvents: DEMO_ALLOWED && v })),
       setNearbyAlerts: (v) => setData((d) => ({ ...d, nearbyAlerts: v })),
       setNearbyPrefs: ({ radiusMi, cooldownH }) =>
         setData((d) => ({
@@ -584,7 +589,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })),
       finishOnboarding: () => setData((d) => ({ ...d, onboarded: true })),
       setResumeAt: (s) => setData((d) => ({ ...d, resumeAt: s })),
-      loadSample: () => setData((d) => ({ ...d, ...SAMPLE, onboarded: true, resumeAt: null })),
+      loadSample: () => { if (DEMO_ALLOWED) setData((d) => ({ ...d, ...SAMPLE, onboarded: true, resumeAt: null })); },
       sendRequest: async (personId, message) => {
         assertClean(message);
         if (isRemoteId(personId)) {

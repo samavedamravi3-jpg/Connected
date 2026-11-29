@@ -15,3 +15,7 @@ verify_jwt = true
 
 [functions.delete-account]
 verify_jwt = true
+
+# Caller must send x-sync-secret (Vault events_sync_secret), checked in the function; there is no JWT.
+[functions.events-sync]
+verify_jwt = false
