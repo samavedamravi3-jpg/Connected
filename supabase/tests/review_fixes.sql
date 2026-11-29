@@ -47,7 +47,7 @@ grant execute on function pg_temp.denied(text, text, text) to anon, authenticate
 -- ---------------------------------------------------------------------------------------------------------------
 do $$
 declare t text; p text; r record;
-  callable text[] := array['is_blocked', 'record_consent', 'has_connection', 'is_participant', 'is_real_member', 'hidden_event_ids', 'set_nearby_alert_prefs',
+  callable text[] := array['events_rate', 'is_blocked', 'record_consent', 'has_connection', 'is_participant', 'is_real_member', 'hidden_event_ids', 'set_nearby_alert_prefs',
                            'alert_candidates', 'set_my_area', 'my_profile', 'nearby_profiles_rate'];
 begin
   foreach t in array array['alert_rate', 'rate_log', 'audit_log', 'account_signals', 'moderation_events', 'area_checkins', 'app_config'] loop
@@ -179,7 +179,7 @@ end $$;
 -- ---------------------------------------------------------------------------------------------------------------
 -- 3) Profiles: public columns only, own row via my_profile(), nearby_profiles clamped and rate limited.
 -- ---------------------------------------------------------------------------------------------------------------
-update public.profiles set area_lat = 35.62, area_lng = -80.84 where id = '00000000-0000-4000-8000-0000000000f3'; -- about 28 mi north
+update public.profiles set area_lat = 37.10, area_lng = -80.84 where id = '00000000-0000-4000-8000-0000000000f3'; -- about 130 mi north
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000f1","role":"authenticated"}', true);
 do $$ declare n int; r public.profiles; begin
@@ -190,8 +190,8 @@ do $$ declare n int; r public.profiles; begin
   assert n = 1, 'my_profile returns exactly your row';
   select * into r from public.my_profile();
   assert r.id = '00000000-0000-4000-8000-0000000000f1' and not r.hidden and r.created_at is not null, 'my_profile has your private columns';
-  select count(*) into n from public.nearby_profiles(35.22, -80.84, 100) where id = '00000000-0000-4000-8000-0000000000f3';
-  assert n = 0, 'radius is clamped to 25 miles';
+  select count(*) into n from public.nearby_profiles(35.22, -80.84, 5000) where id = '00000000-0000-4000-8000-0000000000f3';
+  assert n = 0, 'radius is clamped to 100 miles';
   select count(*) into n from public.nearby_profiles(35.22, -80.84, 100) where id = '00000000-0000-4000-8000-0000000000f2';
   assert n = 1, 'nearby_profiles still finds people within 25 miles';
 end $$;
