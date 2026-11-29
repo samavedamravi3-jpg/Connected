@@ -7,7 +7,7 @@
 | `production` | `production` | App Store / Play | **off** | production backend |
 
 Demo fixtures turn on only in `__DEV__` or with `EXPO_PUBLIC_ALLOW_DEMO=1`. Never set that flag in the `preview` or `production` EAS environments.
-Unofficial Meetup/Devpost scraping needs `EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES=1`; leave it unset.
+Unofficial Meetup/Devpost scraping runs in dev builds and whenever `EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES=1` is set; keep that flag unset in `preview` and `production`.
 
 ## Environment values (not in git)
 Set per EAS environment (`eas env:create --environment production`): `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (publishable key only), `EXPO_PUBLIC_ASSISTANT_URL` if the assistant proxy is deployed. Server secrets (Stripe, service role) live only in Supabase function secrets and must never be an `EXPO_PUBLIC_*` value.

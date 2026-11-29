@@ -2,11 +2,11 @@
 
 ## Sources
 - **UNC Charlotte Events Calendar** (`uncc_localist`): the university's public Localist API, `campusevents.charlotte.edu/api/2/events`. `robots.txt` allows it with `Crawl-Delay: 1`. Read by the `events-sync` function only; no user data is sent. Listings are source-linked, in `America/New_York`, and never carry photos (not licensed to us) or invented coordinates.
-- **Meetup / Devpost**: not used in production. Their public endpoints answer without a key, but Connected has no granted API access and their photos are not licensed. They stay behind `EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES=1`. Apply for official access (Meetup Pro API / Devpost partnership) before enabling.
+- **Meetup / Devpost**: not used in production. Their public endpoints answer without a key, but Connected has no granted API access and their photos are not licensed. They are off in production and preview builds; they run only in dev builds (`DEMO_ALLOWED`) or when `EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES=1` is set. Apply for official access (Meetup Pro API / Devpost partnership) before enabling.
 - **Curated listings** (clubs, local venues, anything without a feed): see below.
 
 ## Sync
-`events-sync` reads every feed page (cap 10), normalizes, deduplicates (same title + start minute + venue), upserts, marks upcoming listings that vanished from a *complete* read as `cancelled`, and prunes listings that ended over 7 days ago. The logic is `supabase/functions/_shared/eventsSync.ts`; the database is behind an interface so tests inject failures.
+`events-sync` reads every feed page (cap 10), normalizes, deduplicates (same title + start minute + venue), upserts, marks upcoming listings that vanished from a *complete* read as `cancelled`, and prunes listings that ended over 7 days ago (curated rows included: they are deleted 7 days after they end). The logic is `supabase/functions/_shared/eventsSync.ts`; the database is behind an interface so tests inject failures.
 
 **Success means every step succeeded.** The response is `ok: true` only after fetch, upsert, cancellation, pruning and the source-status write all succeeded. Otherwise it returns `ok: false` with `error`, `stage`, `partial` and `status_recorded`, and `event_sources.last_error` records the error. `last_success_at` is only advanced on full success, so the app's "last updated" never overstates freshness.
 

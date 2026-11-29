@@ -16,6 +16,6 @@ verify_jwt = true
 [functions.delete-account]
 verify_jwt = true
 
-# Scheduled sync: only the service-role key (checked in the function) may call it.
+# Caller must send x-sync-secret (Vault events_sync_secret), checked in the function; there is no JWT.
 [functions.events-sync]
 verify_jwt = false
