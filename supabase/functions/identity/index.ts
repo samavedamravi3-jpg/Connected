@@ -93,6 +93,8 @@ Deno.serve(async (req) => {
     return json(503, { error: 'unavailable' });
   }
 
+  // Remember every session id so account deletion can redact all of them, not just the latest. Best effort: a failure here must not block the check (delete-account also lists sessions by client_reference_id).
+  await admin.from('id_verification_sessions').upsert({ session_id: s.id, user_id: uid, livemode: s.livemode === true }, { onConflict: 'session_id', ignoreDuplicates: true });
   const now = new Date().toISOString();
   const fields = { provider: 'stripe', session_id: s.id, status: 'started', livemode: s.livemode === true, last_error: null, event_at: null, created_at: now, updated_at: now };
   // Replace only the row we read (compare-and-set), so two racing requests can't both win with different sessions.

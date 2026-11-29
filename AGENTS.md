@@ -64,3 +64,12 @@ Single-context. See `docs/agents/domain.md`.
 - `hyperframes` (and `lemo-opuscar`): demo/pitch video built from app screenshots and the real UI.
 - `agent-browser`: test the web build (`npx expo start --web`). Native-only screens (e.g. the map) need a phone.
 - `find-skills`: when a capability isn't installed.
+
+## Shared Obsidian project memory
+
+Codex and Claude share notes in this vault: `/Users/shritansamavedam/Documents/Codex/2026-11-07/okay-so-we-are-doing-a-3/outputs/Connected/knowledge`.
+
+- Before changes, read `Connected collaboration.md`, `Current project.md`, `Task board.md`, and the other assistant's handoff (`Codex handoff.md` / `Claude handoff.md`). `Home.md` and `bridge/Board.md` describe the old web version; do not use them as current.
+- Claim a task on the Task board (owner, date, checkout, branch, files) before editing. Verify the real Git branch, commit and deployed backend before trusting a note.
+- When finished, write your own handoff note (results, commit IDs, checks, open issues, next action). Do not edit another assistant's handoff.
+- Never put secrets, tokens, ID images, user messages, resumes or other personal user records in notes.

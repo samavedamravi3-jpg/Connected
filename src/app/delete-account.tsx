@@ -4,12 +4,21 @@ import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Note } from '@/components/ui';
 import { useApp } from '@/state/AppState';
+import { CONTACT_LINE } from '@/legal/config';
 import { C, R, S, T } from '@/theme';
 
 const MESSAGES: Record<string, string> = {
   wrong_password: 'That password isn’t right.',
   confirm: 'Type DELETE to confirm.',
   rate_limited: 'Too many tries. Wait a few minutes and try again.',
+  stripe_failed: 'We couldn’t finish removing your ID check yet, so your account is still here. Some steps may already be done. Try again in a few minutes.',
+  stripe_incomplete: 'We couldn’t confirm all of your ID checks yet, so your account is still here. Try again in a few minutes.',
+  stripe_context: `We couldn’t safely confirm your ID check with our verification provider, so your account is still here. Email ${CONTACT_LINE} and we will finish this by hand.`,
+  stripe_unredactable: `One of your ID checks can’t be removed automatically, so your account is still here. Email ${CONTACT_LINE} and we will sort it out with our verification provider.`,
+  photos_failed: 'We couldn’t remove your photos yet, so your account is still here. Try again.',
+  audit_failed: 'Something went wrong while removing your records, so your account is still here. Try again.',
+  delete_failed: 'We couldn’t remove your sign-in yet, so your account is still here. Try again.',
+  db_error: 'Something went wrong on our side, so your account is still here. Try again.',
 };
 
 /** Re-authenticates with the password, requires a typed confirmation, then deletes server-side. */
@@ -30,7 +39,7 @@ export default function DeleteAccount() {
       await app.deleteAccount(pw);
       router.replace('/onboarding');
     } catch (e) {
-      setErr(MESSAGES[e instanceof Error ? e.message : ''] ?? 'We couldn’t delete your account. Nothing was changed. Try again, or email us.');
+      setErr(MESSAGES[e instanceof Error ? e.message : ''] ?? 'We couldn’t delete your account, so it is still here. Try again, or email us.');
       setBusy(false);
     }
   };
@@ -43,7 +52,7 @@ export default function DeleteAccount() {
         <Text style={T.title} accessibilityRole="header">Delete your account</Text>
         <Text style={T.body}>This is permanent and can’t be undone. We will delete:</Text>
         <View style={{ gap: S.xs }}>
-          {['Your profile, photo, experience and settings', 'Your connection requests and messages, including the ones the other person sees', 'Your blocks, mutes and reports you filed', 'Your location check-in and nearby-alert settings', 'Your sign-in. We also ask Stripe to redact your ID check (Stripe says that can take up to 4 days)'].map((t) => (
+          {['Your profile, photo, experience and settings', 'Your connection requests and messages, including the ones the other person sees', 'Your blocks, mutes and reports you filed', 'Your location check-in and nearby-alert settings', 'Your sign-in. We also ask Stripe to redact your ID check (Stripe finishes that on its own schedule)'].map((t) => (
             <Text key={t} style={T.muted}>• {t}</Text>
           ))}
         </View>
