@@ -16,6 +16,7 @@ import type { NearbyPerson } from '@/data/types';
 import { fullName, matchPoints, matchScore } from '@/lib/match';
 import { checkText, fieldMessage, PROFILE_TEXT, profileFieldMessages } from '@/lib/moderation';
 import { allowedNow } from '@/lib/guard';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
 import { pickProfilePhoto } from '@/lib/photo';
 import { useApp } from '@/state/AppState';
 import { C, F, R, S, T } from '@/theme';
@@ -141,7 +142,7 @@ export default function Onboarding() {
     return (
       <Welcome
         onStart={() => setPhase(app.backendEnabled && !app.session ? 'account' : 'steps')}
-        onSample={() => { app.loadSample(); router.replace('/'); }}
+        onSample={DEMO_ALLOWED ? () => { app.loadSample(); router.replace('/'); } : undefined}
         onSignIn={app.backendEnabled ? () => router.push('/auth') : undefined}
       />
     );
@@ -159,8 +160,8 @@ export default function Onboarding() {
         <IdVerifyPanel onDone={afterIdStep} onSignIn={() => setPhase('account')} onEditProfile={backToProfile} />
         {app.idStatus === 'verified' ? null : (
           <View style={{ gap: S.sm, paddingTop: S.md, borderTopWidth: 1, borderTopColor: C.line }}>
-            <Button label="Explore demo mode instead" icon="flask-outline" variant="quiet" onPress={exploreDemo} />
-            <Text style={[T.small, { textAlign: 'center' }]}>Demo people only. Real people, requests, chats and events stay locked until your ID is verified. Your profile is saved, and you can verify any time.</Text>
+            <Button label={DEMO_ALLOWED ? 'Explore demo mode instead' : 'Do this later'} icon={DEMO_ALLOWED ? 'flask-outline' : 'time-outline'} variant="quiet" onPress={exploreDemo} />
+            <Text style={[T.small, { textAlign: 'center' }]}>{DEMO_ALLOWED ? 'Demo people only. ' : ''}Real people, requests, chats and the map stay locked until your ID is verified. Your profile is saved, and you can verify any time from Profile.</Text>
             {app.session ? <Button label="Sign out" icon="log-out-outline" variant="quiet" onPress={() => { app.signOut(); }} /> : null}
           </View>
         )}
@@ -200,7 +201,7 @@ export default function Onboarding() {
               accessibilityRole="button"
               style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center' }}
             >
-              <Text style={T.small}>Continue in demo mode (demo people only, no real members)</Text>
+              <Text style={T.small}>{DEMO_ALLOWED ? 'Continue in demo mode (demo people only, no real members)' : 'Continue without an account (nothing is saved to the cloud)'}</Text>
             </Pressable>
           )}
         </ScrollView>
@@ -481,7 +482,7 @@ export default function Onboarding() {
   );
 }
 
-function Welcome({ onStart, onSample, onSignIn }: { onStart: () => void; onSample: () => void; onSignIn?: () => void }) {
+function Welcome({ onStart, onSample, onSignIn }: { onStart: () => void; onSample?: () => void; onSignIn?: () => void }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: C.accent }}>
@@ -517,8 +518,7 @@ function Welcome({ onStart, onSample, onSignIn }: { onStart: () => void; onSampl
         <View style={{ gap: S.sm }}>
           <Button label="Get started" icon="arrow-forward" onPress={onStart} />
           {onSignIn ? <Button label="I already have an account" variant="secondary" onPress={onSignIn} /> : null}
-          <Button label="Look around with a sample profile" variant="quiet" onPress={onSample} />
-          <Text style={[T.small, { textAlign: 'center' }]}>Demo people are marked as demo profiles.</Text>
+          {onSample ? <Button label="Look around with a sample profile (dev build)" variant="quiet" onPress={onSample} /> : null}
           <LegalLinks ids={['terms', 'privacy', 'refunds', 'cookies']} style={{ justifyContent: 'center' }} />
         </View>
       </ScrollView>

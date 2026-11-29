@@ -12,6 +12,7 @@ import { dataSource } from '@/data/source';
 import { notificationState, turnOnNearbyAlerts, type NotifState } from '@/lib/nearbyAlerts';
 import { COOLDOWN_OPTIONS_H, LOCATION_ROUNDING, POLICY_DEFAULTS, RADIUS_OPTIONS_MI } from '@/lib/nearbyPolicy';
 import type { AvailabilityId } from '@/data/types';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
 import { doorState, fullName } from '@/lib/match';
 import { pickCoverPhoto, pickProfilePhoto, removeProfilePhoto } from '@/lib/photo';
 import { fmtWindow } from '@/lib/time';
@@ -173,6 +174,8 @@ export default function ProfileTab() {
               </View>
             </>
           )}
+          {DEMO_ALLOWED ? (
+            <>
           <View style={styles.divider} />
           <View style={styles.switchRow}>
             <View style={{ flex: 1, gap: 2 }}>
@@ -181,6 +184,8 @@ export default function ProfileTab() {
             </View>
             <Switch value={app.showDemo} onValueChange={app.setShowDemoPeople} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Show demo people" />
           </View>
+            </>
+          ) : null}
         </Card>
         </Section>
       ) : null}
@@ -308,6 +313,8 @@ export default function ProfileTab() {
             </Note>
           </View>
         ) : null}
+        {DEMO_ALLOWED ? (
+          <>
         <View style={styles.divider} />
         <View style={styles.switchRow}>
           <View style={{ flex: 1, gap: 2 }}>
@@ -316,6 +323,8 @@ export default function ProfileTab() {
           </View>
           <Switch value={app.showDemoEvents} onValueChange={app.setShowDemoEvents} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Show demo events" />
         </View>
+          </>
+        ) : null}
       </Card>
       </Section>
 

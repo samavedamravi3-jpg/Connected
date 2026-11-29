@@ -10,6 +10,7 @@ import { buildDemoEvents, buildDemoPeople } from './demo';
 import { CHALLENGES, FIELDS, FOODS } from './options';
 import type { CommunityEvent, LatLng, NearbyPerson, Person } from './types';
 import { warn } from '@/lib/log';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
 
 export type EventsResult = { events: CommunityEvent[]; liveCount: number; errors: string[]; fetchedAt: number };
 export type SearchHit = { person: Person; score: number; matched: string[] };
@@ -50,13 +51,14 @@ export function rememberPeople(ps: Person[]) {
   ps.forEach((p) => remoteCache.set(p.id, p));
 }
 
-const demos = () => (showDemo ? demoPeople : []);
+const demos = () => (DEMO_ALLOWED && showDemo ? demoPeople : []);
 
 /**
  * DEMO ONLY. A copy of a same-field demo person, marked verified and placed `miles` north of `origin`, so
  * nearby alerts can be shown to judges without real members. Always flagged `simulated` (and still `isDemo`).
  */
 export function simulateNearbyMatch(field: Person['field'], origin: LatLng, miles = 0.2): Person | undefined {
+  if (!DEMO_ALLOWED) return undefined;
   const base = demoPeople.find((p) => p.field === field && p.experience?.length) ?? demoPeople.find((p) => p.field === field);
   if (!base) return undefined;
   const sim: Person = {
@@ -73,13 +75,20 @@ export function clearSimulatedMatches() {
   simulated.clear();
 }
 
+// True after the latest signed-in request failed (offline, server down), so screens can say "couldn't load" instead of "no one nearby".
+let lastRemoteFailed = false;
+export const remoteFailed = () => lastRemoteFailed;
+
 async function remote<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
   if (!myId) return fallback;
   try {
-    return await fn();
+    const r = await fn();
+    lastRemoteFailed = false;
+    return r;
   } catch (e) {
     warn('Backend request failed', e);
-    return fallback;
+    lastRemoteFailed = true;
+    return fallback; // empty, never invented people
   }
 }
 
@@ -145,7 +154,7 @@ export const dataSource: DataSource = {
     rememberPeople(real);
     return [...real, ...demos()];
   },
-  getPerson: (id) => simulated.get(id) ?? demoPeople.find((p) => p.id === id) ?? remoteCache.get(id),
+  getPerson: (id) => (DEMO_ALLOWED ? simulated.get(id) ?? demoPeople.find((p) => p.id === id) : undefined) ?? remoteCache.get(id),
   async fetchPerson(id) {
     const known = dataSource.getPerson(id);
     if (known) return known;
@@ -155,7 +164,7 @@ export const dataSource: DataSource = {
   },
   async listEvents(opts) {
     const live = await fetchLiveEvents(opts?.force);
-    const demo = opts?.withDemo ? events.filter((e) => e.end > Date.now()) : [];
+    const demo = DEMO_ALLOWED && opts?.withDemo ? events.filter((e) => e.end > Date.now()) : [];
     return {
       events: [...live.events, ...demo].sort((a, b) => a.start - b.start),
       liveCount: live.events.length,
@@ -163,5 +172,5 @@ export const dataSource: DataSource = {
       fetchedAt: live.fetchedAt,
     };
   },
-  getEvent: (id) => getLiveEvent(id) ?? events.find((e) => e.id === id),
+  getEvent: (id) => getLiveEvent(id) ?? (DEMO_ALLOWED ? events.find((e) => e.id === id) : undefined),
 };
