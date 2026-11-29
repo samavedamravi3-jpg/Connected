@@ -19,7 +19,18 @@ npx eas-cli build --profile preview --platform all      # testers
 npx eas-cli build --profile production --platform all   # store candidate
 npx eas-cli submit --profile production --platform ios|android
 ```
-Blocked until a founder supplies: Apple Developer + Google Play accounts, and the permanent iOS `bundleIdentifier` / Android `package` (add to app.json; it cannot be changed after the first store upload).
+### Android: APK testing is separate from Google Play
+- **Tester APK (no Google account needed):** `npx eas-cli build --profile preview --platform android` produces an installable `.apk` (preview sets `buildType: apk`, internal distribution). EAS gives a build page with a link and QR; testers open it on the phone and allow installing from that source. Needs only the Expo account and a permanent `android.package` in `app.json`. The APK is signed with an EAS-generated upload keystore; EAS stores it. Back it up (`eas credentials`) before any Play upload.
+- **Google Play (later, separate step):** needs a Google Play Developer account, an `.aab` from the `production` profile, a Play listing, Data safety form, content rating, privacy policy URL and the account's testing track requirements. Play's internal-testing track is the next step up from the APK. None of this is started or required for APK testing.
+
+### iPhone: separate requirements, nothing built yet
+- Any install on a real iPhone (ad hoc, TestFlight or App Store) needs a paid Apple Developer Program membership and the permanent `ios.bundleIdentifier`.
+- **Ad hoc / internal link:** each tester's device UDID must be registered (`eas device:create`) before the build; the build only runs on those devices.
+- **TestFlight:** needs an App Store Connect app record, then `eas build --profile production --platform ios` + `eas submit`; the first external TestFlight build goes through Apple beta review.
+- Until then iPhone testing is Expo Go only (no custom native modules, so identity/map behavior can differ).
+
+### Identifiers (founders must confirm; they cannot change after a store upload)
+Proposed for both platforms: `com.connectedks.connected` (`ios.bundleIdentifier` and `android.package`). Stores do not check domain ownership, but prefer a domain you actually own. Not yet in `app.json`; add after confirmation, then run the preview build.
 
 ## Updates and runtime compatibility
 `runtimeVersion` policy is `appVersion`: an OTA update reaches only builds with the same `version` in app.json.
