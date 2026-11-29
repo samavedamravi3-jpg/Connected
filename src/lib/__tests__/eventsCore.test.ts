@@ -68,3 +68,16 @@ test('virtual and Online-located events are online; cancelled or postponed title
   assert.deepEqual(r.rows.map((x) => x.online), [true, true]);
   assert.equal(r.skipped, 2);
 });
+
+test('normalizeLocalist stamps the given source and timezone, and rejects another host\'s links', async () => {
+  const { LOCALIST_SOURCES, normalizeLocalist } = await import('../../../supabase/functions/_shared/eventsCore');
+  const ucsd = LOCALIST_SOURCES.find((s) => s.id === 'ucsd_localist')!;
+  const mk = (url: string) => ({ events: [{ event: { id: 1, title: 'Talk', status: 'live', localist_url: url, filters: {}, experience: 'inperson',
+    geo: { latitude: '32.88', longitude: '-117.23' }, event_instances: [{ event_instance: { id: 9, start: '2026-12-01T18:00:00-08:00', end: '2026-12-01T19:00:00-08:00' } }] } }], page: { next_page: null } });
+  const ok = normalizeLocalist(mk(`${ucsd.origin}/event/talk`), Date.parse('2026-11-29T00:00:00Z'), ucsd)!;
+  assert.equal(ok.rows.length, 1);
+  assert.equal(ok.rows[0].source, 'ucsd_localist');
+  assert.equal(ok.rows[0].timezone, 'America/Los_Angeles');
+  const foreign = normalizeLocalist(mk('https://campusevents.charlotte.edu/event/talk'), Date.parse('2026-11-29T00:00:00Z'), ucsd)!;
+  assert.equal(foreign.rows.length, 0);
+});
