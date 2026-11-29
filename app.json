@@ -8,7 +8,8 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.connectedks.connected"
     },
     "android": {
       "adaptiveIcon": {
@@ -21,7 +22,8 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "package": "com.connectedks.connected"
     },
     "web": {
       "favicon": "./assets/favicon.png"
