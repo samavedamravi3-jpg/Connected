@@ -10,6 +10,9 @@ setup(){
   docker exec connected-sqltest psql -U postgres -q -c "drop database if exists $1" -c "create database $1" || return 1
   psqlf $1 < supabase/tests/local_stub.sql >/dev/null 2>$T/err.txt || { echo "STUB FAIL"; head -3 $T/err.txt; return 1; }
   if [ "$2" = schema_then_migrations ]; then psqlf $1 < supabase/schema.sql >/dev/null 2>$T/err.txt || { echo "SCHEMA FAIL"; grep -v NOTICE $T/err.txt | head -3; return 1; }; fi
+  # schema.sql is the current snapshot. Reconstruct the state before the one-time consent CREATE migration
+  # only inside this freshly created throwaway database, then replay the exact recorded migration statements.
+  psqlf "$1" <<< 'drop function if exists public.record_consent(text,text,boolean); drop table if exists public.consents;' >/dev/null 2>$T/err.txt || { echo "CONSENT BASELINE FAIL"; head -3 $T/err.txt; return 1; }
   for m in supabase/migrations/*.sql; do psqlf $1 < $m >/dev/null 2>$T/err.txt || { echo "MIGRATION FAIL $m"; grep -v NOTICE $T/err.txt | head -3; return 1; }; done
 }
 echo "### A: stub -> schema.sql -> all migrations"

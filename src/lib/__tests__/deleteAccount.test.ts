@@ -286,8 +286,9 @@ test('delete-account has an explicit gateway JWT check in config.toml', () => {
 });
 
 test('record_consent is hardened and isolated (static check of the migration and schema)', () => {
-  for (const file of ['supabase/migrations/20261127120000_consent_records.sql', 'supabase/schema.sql']) {
-    const sql = readFileSync(file, 'utf8');
+  const migrations = ['supabase/migrations/20261129041406_create_account_consents.sql', 'supabase/migrations/20261129041422_record_account_consent.sql'];
+  for (const file of ['applied consent migrations', 'supabase/schema.sql']) {
+    const sql = file === 'applied consent migrations' ? migrations.map((path) => readFileSync(path, 'utf8')).join('\n') : readFileSync(file, 'utf8');
     const fn = sql.slice(sql.indexOf('function public.record_consent'), sql.indexOf('grant execute on function public.record_consent'));
     assert.match(fn, /security definer set search_path = ''/, file);
     assert.doesNotMatch(fn, /search_path = public/, file);
@@ -296,6 +297,7 @@ test('record_consent is hardened and isolated (static check of the migration and
     assert.match(fn, /values \(auth\.uid\(\)/, 'only ever writes the caller’s own row');
     assert.doesNotMatch(fn, /\binto consents\b|\bfrom consents\b|[^.]\bnow\(\)/, 'every object is schema-qualified');
     assert.match(sql, /revoke all on function public\.record_consent\(text, text, boolean\) from public, anon/, file);
-    assert.match(sql, /revoke all on public\.consents from anon, authenticated;\s*\ndrop policy if exists consents_read_own on public\.consents;\s*\ncreate policy consents_read_own[^\n]*using \(user_id = auth\.uid\(\)\)/, file);
+    assert.match(sql, /alter table public\.consents enable row level security/, file);
+    assert.match(sql, /revoke all on public\.consents from anon, authenticated;\s*\n(?:drop policy if exists consents_read_own on public\.consents;\s*\n)?create policy consents_read_own[^\n]*for select to authenticated using \(user_id = auth\.uid\(\)\)/, file);
   }
 });

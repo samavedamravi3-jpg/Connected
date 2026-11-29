@@ -1,19 +1,3 @@
--- PREPARED FOR REVIEW, NOT APPLIED. Records which Terms/Privacy version an account accepted, and when.
--- The app never writes the table: it calls record_consent(), which stamps the time on the server and is the only writer.
--- No date of birth is stored: only the yes to "I am 18 or older".
-create table if not exists public.consents (
-  user_id uuid primary key references auth.users (id) on delete cascade,
-  terms_version text not null,
-  privacy_version text not null,
-  adult_confirmed boolean not null default false,
-  accepted_at timestamptz not null default now()
-);
-alter table public.consents enable row level security;
-revoke all on public.consents from anon, authenticated;
-drop policy if exists consents_read_own on public.consents;
-create policy consents_read_own on public.consents for select to authenticated using (user_id = auth.uid());
-grant select on public.consents to authenticated;
-
 create or replace function public.record_consent(p_terms text, p_privacy text, p_adult boolean)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
