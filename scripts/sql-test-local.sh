@@ -13,11 +13,11 @@ setup(){
   # schema.sql is the current snapshot. Reconstruct the state before the one-time consent CREATE migration
   # only inside this freshly created throwaway database, then replay the exact recorded migration statements.
   psqlf "$1" <<< 'drop function if exists public.record_consent(text,text,boolean); drop table if exists public.consents;' >/dev/null 2>$T/err.txt || { echo "CONSENT BASELINE FAIL"; head -3 $T/err.txt; return 1; }
-  for m in supabase/migrations/*.sql; do psqlf $1 < $m >/dev/null 2>$T/err.txt || { echo "MIGRATION FAIL $m"; grep -v NOTICE $T/err.txt | head -3; return 1; }; done
+  for m in supabase/migrations/*.sql; do sed "/^create extension/d" $m | psqlf $1 >/dev/null 2>$T/err.txt || { echo "MIGRATION FAIL $m"; grep -v NOTICE $T/err.txt | head -3; return 1; }; done
 }
 echo "### A: stub -> schema.sql -> all migrations"
 if setup ta schema_then_migrations; then echo "A setup OK"; else echo "A setup FAILED"; exit 1; fi
-for t in id_gate consent moderation nearby review_fixes external_events; do
+for t in id_gate consent moderation nearby review_fixes external_events events_sync_scheduler; do
   psqlf ta < supabase/tests/$t.sql >$T/out_$t.txt 2>&1; rc=$?   # status of psql itself, not of a pipe
   if [ $rc -eq 0 ] && grep -q "all checks passed" $T/out_$t.txt; then echo "PASS $t (psql exit 0)"; else echo "FAIL $t (psql exit $rc)"; grep -v NOTICE $T/out_$t.txt | tail -4; fail=1; fi
 done

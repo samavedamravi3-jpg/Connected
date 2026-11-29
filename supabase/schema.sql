@@ -1578,3 +1578,25 @@ revoke all on table public.event_sources from anon, authenticated;
 grant select (source, last_success_at) on table public.event_sources to authenticated;
 drop policy if exists event_sources_read on public.event_sources;
 create policy event_sources_read on public.event_sources for select to authenticated using (true);
+
+-- ===== events-sync scheduler (migration 20261129200000_events_sync_scheduler; extensions and the cron job live in the migration) =====
+create or replace function public.events_sync_authorized(token text) returns boolean
+language sql security definer set search_path = '' stable as $$
+  select exists (select 1 from vault.decrypted_secrets where name = 'events_sync_secret' and decrypted_secret = token and token <> '');
+$$;
+
+create or replace function public.run_events_sync() returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare s text; rid bigint;
+begin
+  select decrypted_secret into s from vault.decrypted_secrets where name = 'events_sync_secret';
+  if s is null then raise exception 'events_sync_secret is not set in Vault'; end if;
+  select net.http_post(
+    url := 'https://avfahjcgczcfyvcnhzyy.supabase.co/functions/v1/events-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-sync-secret', s),
+    body := '{}'::jsonb, timeout_milliseconds := 60000) into rid;
+  return rid;
+end $$;
+
+revoke all on function public.events_sync_authorized(text), public.run_events_sync() from public, anon, authenticated;
+grant execute on function public.events_sync_authorized(text), public.run_events_sync() to service_role;
