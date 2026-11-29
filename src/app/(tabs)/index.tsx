@@ -17,7 +17,9 @@ import { PersonCard } from '@/components/PersonCard';
 import { TextTabs } from '@/components/TextTabs';
 import { Avatar, Button, Chip } from '@/components/ui';
 import { HOTSPOTS, HOTSPOT_LEVELS, type Hotspot } from '@/data/hotspots';
-import { AREAS, CHARLOTTE_CENTER, GOALS, fieldLabel } from '@/data/options';
+import { GOALS, fieldLabel } from '@/data/options';
+import { PlacePicker } from '@/components/PlacePicker';
+import { US_FRAME } from '@/data/usPlaces';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
 import { clearSimulatedMatches, dataSource, remoteFailed, simulateNearbyMatch } from '@/data/source';
 import type { CommunityEvent, LatLng, NearbyPerson } from '@/data/types';
@@ -103,7 +105,8 @@ export default function MapScreen() {
   const blocked = useMemo(() => [...app.blocked, ...app.muted], [app.blocked, app.muted]);
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
-  const [initialRegion] = useState(() => regionFor(CHARLOTTE_CENTER, prefs.travelMi));
+  // No saved area and no GPS yet: frame the whole country, never a default city. People load only once an area is known.
+  const [initialRegion] = useState(() => (app.here ? regionFor(app.here.coord, prefs.travelMi) : { latitude: US_FRAME.latitude, longitude: US_FRAME.longitude, latitudeDelta: US_FRAME.delta, longitudeDelta: US_FRAME.delta }));
   const regionRef = useRef<Region>(initialRegion);
   const followingRef = useRef(false);
   const lastHere = useRef<LatLng | null>(null);
@@ -114,9 +117,10 @@ export default function MapScreen() {
   const [live, setLive] = useState(true);
   const [following, setFollowing] = useState(false);
   const [showLines, setShowLines] = useState(false);
-  const [areaName, setAreaName] = useState('Charlotte');
-  const [searchCenter, setSearchCenter] = useState<LatLng>(CHARLOTTE_CENTER);
-  const [mapCenter, setMapCenter] = useState<LatLng>(CHARLOTTE_CENTER);
+  const [areaName, setAreaName] = useState(() => app.here?.label ?? '');
+  const [located, setLocated] = useState(() => !!app.here);
+  const [searchCenter, setSearchCenter] = useState<LatLng>(() => app.here?.coord ?? { latitude: US_FRAME.latitude, longitude: US_FRAME.longitude });
+  const [mapCenter, setMapCenter] = useState<LatLng>(() => app.here?.coord ?? { latitude: US_FRAME.latitude, longitude: US_FRAME.longitude });
   const [loaded, setLoaded] = useState<{ center: LatLng; people: NearbyPerson[] } | null>(null);
   const [filters, setFilters] = useState<Filters>(() => defaultFilters(prefs.travelMi));
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -183,6 +187,7 @@ export default function MapScreen() {
         setHere({ coord: f.coord, label: 'you', isGps: true });
       }
       if (first) {
+        setLocated(true);
         setSearchCenter(f.coord);
         setMapCenter(f.coord);
         flyTo(f.coord, filters.distanceMi, 700);
@@ -200,19 +205,20 @@ export default function MapScreen() {
   const [loadFailed, setLoadFailed] = useState(false);
   const showDemo = app.showDemo;
   useEffect(() => {
+    if (!located) return;
     let alive = true;
     dataSource.listNearbyPeople(searchCenter, POOL_RADIUS_MI).then((ps) => {
       if (alive) { setLoaded({ center: searchCenter, people: ps }); setLoadFailed(remoteFailed()); }
     });
     return () => { alive = false; };
-  }, [searchCenter, sessionId, showDemo, refreshTick]);
+  }, [searchCenter, sessionId, showDemo, refreshTick, located]);
   // Real members move and sign up, so refresh the map every 45 seconds while signed in.
   useEffect(() => {
     if (!sessionId) return;
     const t = setInterval(() => setRefreshTick((n) => n + 1), 45_000);
     return () => clearInterval(t);
   }, [sessionId]);
-  const loading = loaded?.center !== searchCenter;
+  const loading = located && loaded?.center !== searchCenter;
   const loadedPool = useMemo(() => loaded?.people ?? [], [loaded]);
 
   // Distances update live from your GPS when you're in range; otherwise from the search area.
@@ -442,7 +448,6 @@ export default function MapScreen() {
     `Within ${filters.distanceMi} mi`,
   ].filter(Boolean);
   const demoAvail = pool.some((p) => p.isDemo);
-  const nearCharlotte = distanceMi(searchCenter, CHARLOTTE_CENTER) < 40;
 
   const selectHotspot = (h: Hotspot) => {
     setSelectedId(null);
@@ -469,7 +474,18 @@ export default function MapScreen() {
   });
   const onSelectPin = useCallback((p: NearbyPerson) => selectRef.current(p), []);
 
+  // A saved area finishes loading after first render: adopt it once, unless an area is already in use.
+  useEffect(() => {
+    if (located || !app.here) return;
+    setLocated(true);
+    setSearchCenter(app.here.coord);
+    setMapCenter(app.here.coord);
+    setAreaName(app.here.label);
+    flyTo(app.here.coord, filters.distanceMi, 400);
+  }, [app.here, located, flyTo, filters.distanceMi]);
+
   const goToArea = (c: LatLng, name: string) => {
+    setLocated(true);
     setHere({ coord: c, label: name, isGps: false });
     setSearchCenter(c);
     setMapCenter(c);
@@ -676,7 +692,7 @@ export default function MapScreen() {
           <Marker coordinate={loc.fix.coord} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={trackPins} zIndex={40} accessibilityLabel="You are here">
             <YouNode live={loc.watching} />
           </Marker>
-        ) : !loading ? (
+        ) : located && !loading ? (
           <Marker coordinate={searchCenter} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false} zIndex={40} accessibilityLabel={`Search center, ${areaName}`}>
             <View style={styles.centerMark} />
           </Marker>
@@ -762,7 +778,7 @@ export default function MapScreen() {
         ) : moved ? (
           <Animated.View entering={FadeInUp.duration(180)} exiting={FadeOutUp.duration(140)} style={{ alignSelf: 'center' }}>
             <Pressable
-              onPress={() => { setSearchCenter(mapCenter); setAreaName('this area'); setSelectedId(null); if (!loc.fix) setHere({ coord: mapCenter, label: 'this area', isGps: false }); }}
+              onPress={() => { setLocated(true); setSearchCenter(mapCenter); setAreaName('this area'); setSelectedId(null); if (!loc.fix) setHere({ coord: mapCenter, label: 'this area', isGps: false }); }}
               accessibilityRole="button"
               style={({ pressed }) => [styles.pill, shadow, pressed && { opacity: 0.85 }]}
             >
@@ -977,7 +993,13 @@ export default function MapScreen() {
                 );
             }}
             ListEmptyComponent={
-          selected || hotspot || loading ? undefined : !people.length && tab !== 'doors' ? (
+          selected || hotspot || loading ? undefined : !located ? (
+            <View style={styles.emptyCard} accessibilityLiveRegion="polite">
+              <Text style={styles.emptyTitle}>Choose your area</Text>
+              <Text style={T.small}>Location is off or not found yet. Pick a city anywhere in the US to see who is nearby. We never guess where you are.</Text>
+              <View style={styles.emptyActions}><Button label="Choose area" small onPress={() => setModal('area')} /></View>
+            </View>
+          ) : !people.length && tab !== 'doors' ? (
             <View style={styles.emptyCard} accessibilityLiveRegion="polite">
               <Text style={styles.emptyTitle}>{loadFailed ? 'Couldn’t load people' : realOnly ? 'No real members match yet' : 'No one matches here yet'}</Text>
               {loadFailed ? <Text style={T.small}>We couldn’t reach Connected, so this list may be missing people. Check your connection; it retries on its own.</Text> : null}
@@ -994,20 +1016,18 @@ export default function MapScreen() {
               <Ionicons name={tab === 'doors' ? 'enter-outline' : 'git-network-outline'} size={22} color={C.ink3} />
               <View style={{ flex: 1, gap: 1 }}>
                 <Text style={styles.emptyTitle}>
-                  {realOnly && !people.length ? 'No real members in range yet' : tab === 'doors' ? 'No Open Doors right now' : tab === 'best' && people.length ? 'No strong matches in range' : nearCharlotte ? 'No one matches here yet' : 'No one nearby yet'}
+                  {realOnly && !people.length ? 'No real members in range yet' : tab === 'doors' ? 'No Open Doors right now' : tab === 'best' && people.length ? 'No strong matches in range' : 'No one nearby yet'}
                 </Text>
                 <Text style={T.small}>
-                  {realOnly && !people.length ? 'Demo profiles are hidden. Show them to see how Connected works, or widen the distance.' : tab === 'doors' ? 'They appear when someone posts one for people like you.' : nearCharlotte ? 'Try a wider distance or fewer filters.' : 'This demo only has profiles in Charlotte, NC.'}
+                  {realOnly && !people.length ? 'Demo profiles are hidden. Show them to see how Connected works, or widen the distance.' : tab === 'doors' ? 'They appear when someone posts one for people like you.' : `Connected is new in ${areaName || 'this area'}. Try a wider distance or another area, or check Events.`}
                 </Text>
               </View>
               {realOnly && !people.length ? (
                 <Button label="Show demo" small variant="secondary" onPress={() => setRealOnly(false)} />
               ) : tab !== 'all' && people.length ? (
                 <Button label="See everyone" small variant="secondary" onPress={() => setTab('all')} />
-              ) : nearCharlotte ? (
-                <Button label="Clear" small variant="secondary" onPress={() => setFilters(defaultFilters(POOL_RADIUS_MI))} />
               ) : (
-                <Button label="Charlotte" small onPress={() => goToArea(CHARLOTTE_CENTER, 'Charlotte')} />
+                <Button label="Change area" small variant="secondary" onPress={() => setModal('area')} />
               )}
             </View>
           )
@@ -1082,25 +1102,7 @@ export default function MapScreen() {
         }}
       />
 
-      <Modal visible={modal === 'area'} transparent animationType="fade" onRequestClose={() => setModal(null)}>
-        <Pressable style={styles.scrim} onPress={() => setModal(null)} accessibilityLabel="Close">
-          <Pressable style={[styles.areaBox, shadow]} onPress={() => {}}>
-            <Text style={T.h2}>Where should we look?</Text>
-            <View style={{ gap: 2 }}>
-              <Pressable onPress={() => { setModal(null); recenter(); }} style={({ pressed }) => [styles.areaRow, pressed && { backgroundColor: C.bg2 }]} accessibilityRole="button">
-                <View style={[styles.areaIcon, { backgroundColor: C.accent }]}><Ionicons name="locate" size={16} color={C.white} /></View>
-                <Text style={[T.body, { fontWeight: '600' }]}>Near me</Text>
-              </Pressable>
-              {AREAS.map((a) => (
-                <Pressable key={a.id} onPress={() => { setModal(null); goToArea(a.center, a.name); }} style={({ pressed }) => [styles.areaRow, pressed && { backgroundColor: C.bg2 }]} accessibilityRole="button">
-                  <View style={styles.areaIcon}><Ionicons name="business-outline" size={16} color={C.accent} /></View>
-                  <Text style={T.body}>{a.name}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <PlacePicker visible={modal === 'area'} onClose={() => setModal(null)} onPick={(c, name) => { setModal(null); goToArea(c, name); }} onNearMe={() => { setModal(null); recenter(); }} />
     </View>
   );
 }

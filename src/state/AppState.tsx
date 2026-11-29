@@ -94,6 +94,7 @@ export const SAMPLE: Pick<AppData, 'prefs' | 'profile'> = {
 };
 
 /** Where you're looking from: your GPS position or the area you picked. Kept in memory only. */
+const AREA_KEY = 'connected.area.v1';
 export type Here = { coord: LatLng; label: string; isGps: boolean };
 export type Session = { userId: string; email: string };
 
@@ -183,7 +184,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(fresh);
   const [hydrated, setHydrated] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [here, setHere] = useState<Here | null>(null);
+  const [here, setHereState] = useState<Here | null>(null);
+  // A manually chosen area is remembered across restarts (a GPS fix never is). It is a city-level choice, not private data.
+  const setHere = useCallback((h: Here) => {
+    setHereState(h);
+    if (!h.isGps) AsyncStorage.setItem(AREA_KEY, JSON.stringify({ latitude: h.coord.latitude, longitude: h.coord.longitude, label: h.label })).catch(() => {});
+  }, []);
+  useEffect(() => {
+    AsyncStorage.getItem(AREA_KEY).then((v) => {
+      try {
+        const a = v ? JSON.parse(v) : null;
+        if (a && Math.abs(a.latitude) <= 90 && Math.abs(a.longitude) <= 180 && typeof a.label === 'string') {
+          setHereState((cur) => cur ?? { coord: { latitude: a.latitude, longitude: a.longitude }, label: a.label.slice(0, 80), isGps: false });
+        }
+      } catch { /* a bad saved value just means "no area chosen" */ }
+    }).catch(() => {});
+  }, []);
   const [session, setSession] = useState<Session | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const [authReady, setAuthReady] = useState(!backendEnabled);
