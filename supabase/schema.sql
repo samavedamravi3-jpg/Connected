@@ -1604,6 +1604,7 @@ grant execute on function public.events_sync_authorized(text), public.run_events
 -- ===== nationwide discovery (migration 20261130000000_nationwide_discovery; supersedes the earlier nearby_profiles above) =====
 
 drop function if exists public.nearby_profiles(double precision, double precision, double precision);
+drop function if exists public.nearby_profiles(double precision, double precision, double precision, integer, integer); -- re-runnable
 create function public.nearby_profiles(
   lat double precision, lng double precision, radius_mi double precision default 25, max_rows integer default 150, skip integer default 0
 )
@@ -1671,6 +1672,11 @@ insert into public.event_sources (source, label, home_lat, home_lon, home_radius
 on conflict (source) do update set label = excluded.label, home_lat = excluded.home_lat, home_lon = excluded.home_lon, home_radius_mi = excluded.home_radius_mi;
 -- Only the calendar already in production (UNC Charlotte) is on; the others are seeded off.
 update public.event_sources set enabled = true where source = 'uncc_localist';
+-- Direct reads (installed older builds) follow the same switch as the RPC: a disabled source's rows are invisible.
+drop policy if exists external_events_read on public.external_events;
+create policy external_events_read on public.external_events for select to authenticated
+  using (status = 'live' and ends_at > now() and coalesce((select s.enabled from public.event_sources s where s.source = external_events.source), true));
+
 
 create or replace function public.events_rate() returns void language plpgsql volatile security definer set search_path = '' as $$
 begin perform public.rate_check('events', 120, 300, interval '1 hour'); end; $$;

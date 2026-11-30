@@ -59,6 +59,7 @@ begin
   -- UC San Diego is seeded OFF (terms not reviewed): its listing stays hidden until a source is switched on
   select count(*) into n from public.event_sources where enabled; if n <> 1 then raise exception 'nationwide: % sources enabled by default (want only uncc)', n; end if;
   select count(*) into n from public.nearby_external_events(32.88, -117.23, 25); if n <> 0 then raise exception 'nationwide: disabled source listed % events', n; end if;
+  select count(*) into n from public.external_events where source = 'ucsd_localist'; if n <> 0 then raise exception 'nationwide: direct read showed % rows of a disabled source', n; end if;
   reset role; update public.event_sources set enabled = true where source = 'ucsd_localist';
   perform set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000101', true); set local role authenticated;
   -- San Diego sees only its own; Anchorage sees none

@@ -74,6 +74,11 @@ insert into public.event_sources (source, label, home_lat, home_lon, home_radius
 on conflict (source) do update set label = excluded.label, home_lat = excluded.home_lat, home_lon = excluded.home_lon, home_radius_mi = excluded.home_radius_mi;
 -- Only the calendar already in production (UNC Charlotte) is on; the others are seeded off.
 update public.event_sources set enabled = true where source = 'uncc_localist';
+-- Direct reads (installed older builds) follow the same switch as the RPC: a disabled source's rows are invisible.
+drop policy if exists external_events_read on public.external_events;
+create policy external_events_read on public.external_events for select to authenticated
+  using (status = 'live' and ends_at > now() and coalesce((select s.enabled from public.event_sources s where s.source = external_events.source), true));
+
 
 -- 3) events near a place ------------------------------------------------------------------------------------------
 create or replace function public.events_rate() returns void language plpgsql volatile security definer set search_path = '' as $$
