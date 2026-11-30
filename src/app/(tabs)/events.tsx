@@ -280,7 +280,7 @@ export default function Events() {
           <ScrollView contentContainerStyle={{ gap: S.xl, paddingBottom: S.lg }}>
             <View style={{ gap: S.sm }}>
               <Text style={styles.sheetLabel}>Type</Text>
-              <Segmented label="Event type" options={CATS.filter((c) => c.id !== 'saved').map((c) => ({ id: c.id, label: c.label }))} value={catSel} onChange={setCat} />
+              <Segmented wrap label="Event type" options={CATS.filter((c) => c.id !== 'saved').map((c) => ({ id: c.id, label: c.label }))} value={catSel} onChange={setCat} />
             </View>
             <View style={{ gap: S.sm }}>
               <Text style={styles.sheetLabel}>When</Text>
