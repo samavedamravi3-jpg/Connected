@@ -4,6 +4,7 @@
 
 -- 1) people ------------------------------------------------------------------------------------------------------
 drop function if exists public.nearby_profiles(double precision, double precision, double precision);
+drop function if exists public.nearby_profiles(double precision, double precision, double precision, integer, integer); -- re-runnable
 create function public.nearby_profiles(
   lat double precision, lng double precision, radius_mi double precision default 25, max_rows integer default 150, skip integer default 0
 )
