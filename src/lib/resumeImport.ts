@@ -18,7 +18,7 @@ export type ResumeResult =
   | { status: 'cancelled' }
   | { status: 'unavailable'; message: string };
 
-const proxyBase = () => assistantUrl()?.replace(/\/assistant\/?$/, '').replace(/\/$/, '');
+const proxyBase = () => assistantUrl()?.replace(/\/$/, '');
 
 /** True when the Claude proxy is configured, so the import button can explain the fallback up front. */
 export const resumeImportConfigured = () => !!proxyBase();

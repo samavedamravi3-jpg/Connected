@@ -111,7 +111,7 @@ export async function aiModerate(text: string): Promise<ModerationResult & { ski
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 6_000);
   try {
-    const res = await fetch(base.replace(/\/assistant\/?$/, '') + '/moderate', {
+    const res = await fetch(base.replace(/\/$/, '') + '/moderate', {
       method: 'POST',
       headers,
       body: JSON.stringify({ text: text.slice(0, 2000) }),

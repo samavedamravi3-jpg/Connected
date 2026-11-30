@@ -19,3 +19,7 @@ verify_jwt = true
 # Caller must send x-sync-secret (Vault events_sync_secret), checked in the function; there is no JWT.
 [functions.events-sync]
 verify_jwt = false
+
+# Signed-in members only (gateway JWT check; the function re-reads the user and refuses anonymous sessions).
+[functions.assistant]
+verify_jwt = true

@@ -273,6 +273,8 @@ async function readBody(req: IncomingMessage, max = 200_000): Promise<string> {
 }
 
 const server = createServer(async (req, res) => {
+  // Same paths as the hosted edge function: /assistant, /assistant/resume, /assistant/moderate (the short forms still work).
+  req.url = (req.url ?? '').replace(/^\/assistant(?=\/)/, '');
   if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, model: MODEL });
   if (req.method !== 'POST' || (req.url !== '/assistant' && req.url !== '/moderate' && req.url !== '/resume')) return send(res, 404, { error: 'Not found' });
   const fromFn = req.url === '/moderate' && isServer(req);
