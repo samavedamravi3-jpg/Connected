@@ -5,9 +5,10 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
+import { NEARBY_POSTS_KEY } from '../accountSwitch';
 import type { CloseReason, Draft, NearbyPost, PostIntent, RadiusMi } from './model';
 
-const KEY = 'connected.nearby.v1';
+const KEY = NEARBY_POSTS_KEY;
 
 export type PostsLocal = {
   mine: NearbyPost[];

@@ -41,8 +41,8 @@ const remoteCache = new Map<string, Person>();
 // The demo person "Simulate a nearby match" has placed next to you (by id), so profile links open the same copy.
 const simulated = new Map<string, Person>();
 export function setBackendUser(id: string | null) {
+  if (id !== myId) remoteCache.clear(); // another account's people never carry over
   myId = id;
-  if (!id) remoteCache.clear();
 }
 export function setShowDemo(v: boolean) {
   showDemo = v;

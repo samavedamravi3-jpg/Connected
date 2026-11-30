@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEMO_INCOMING } from '@/data/demo';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { AREA_KEY, PRIVATE_STORAGE_KEYS, STATE_KEY, shouldWipeLocal } from '@/lib/accountSwitch';
 import { dataSource, rememberPeople, setBackendUser, setShowDemo } from '@/data/source';
 import type { ConnectionRequest, Experience, IncomingRequest, LatLng, Message, OpenDoor, Prefs, Profile, RequestStatus } from '@/data/types';
 import {
@@ -24,7 +25,7 @@ import { createProfileSync, type SaveIssue, type SyncState } from '@/lib/profile
 import { NOT_VERIFIED, toVerification, type Verification } from '@/lib/verification';
 import { backendEnabled, supabase } from '@/lib/supabase';
 
-const KEY = 'opendoor.state.v1';
+const KEY = STATE_KEY;
 const REPLY_DELAY_MS = 6000;
 
 export type AppData = {
@@ -94,7 +95,6 @@ export const SAMPLE: Pick<AppData, 'prefs' | 'profile'> = {
 };
 
 /** Where you're looking from: your GPS position or the area you picked. Kept in memory only. */
-const AREA_KEY = 'connected.area.v1';
 export type Here = { coord: LatLng; label: string; isGps: boolean };
 export type Session = { userId: string; email: string };
 
@@ -318,8 +318,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // ---- Auth -------------------------------------------------------------------------------------
   const applySession = useCallback((s: { user: { id: string; email?: string } } | null) => {
     const next = s ? { userId: s.user.id, email: s.user.email ?? '' } : null;
-    const changedAccount = sessionRef.current?.userId !== next?.userId;
+    const prevId = sessionRef.current?.userId ?? null;
+    const changedAccount = prevId !== (next?.userId ?? null);
     sessionRef.current = next;
+    if (shouldWipeLocal(prevId, next?.userId)) {
+      // Sign-out or a different account: nothing of the previous person stays on the phone or in memory.
+      AsyncStorage.multiRemove([...PRIVATE_STORAGE_KEYS]).catch(() => {});
+      setData(fresh());
+      setRemote({ requests: [], messages: [] });
+      setHereState(null);
+      setRemoteHiddenEvents([]);
+    }
     if (changedAccount) {
       setIdRead(null);
       setConsentRead(null);
