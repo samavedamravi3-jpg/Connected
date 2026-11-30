@@ -9,6 +9,7 @@ import {
   blockRemote, deleteMyPhoto, fetchHiddenEventIds, loadNearbyAlertPrefs, saveNearbyAlertPrefs, fetchMessages, fetchMyExperiences, syncMyExperiences, fetchMyRequests, fetchPeopleByIds, isRemoteId, loadMyDraft, loadMyRow, muteRemote, myRow, reportEventRemote, reportRemote, rowToMine, saveMyRow, unmuteRemote, type MyRow,
   sendRemoteMessage, sendRemoteRequest, setRemoteRequestStatus, subscribeToMine, unblockRemote, uploadMyPhoto, type RemoteMessage, type RemoteRequest,
   deleteMyAccount, fetchMyConsent, recordConsentRemote,
+  clearPhotoCache,
 } from '@/lib/backend';
 import { EXP_LIMITS, sortExperiences } from '@/lib/experience';
 import { cleanPrefLists, uniqueLabels } from '@/lib/lists';
@@ -328,6 +329,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setRemote({ requests: [], messages: [] });
       setHereState(null);
       setRemoteHiddenEvents([]);
+      clearPhotoCache();
     }
     if (changedAccount) {
       setIdRead(null);

@@ -323,6 +323,8 @@ async function withExperience(people: Person[]): Promise<Person[]> {
 // ---------------------------------------------------------------------------
 
 const signedPhotos = new Map<string, Signed>();
+/** Signed photo links belong to the account that asked for them: drop them on sign-out or account switch. */
+export const clearPhotoCache = () => signedPhotos.clear();
 
 /**
  * Adds signed photo URLs. Storage signs only objects the caller may read (the owner's profile audience), and a missing
