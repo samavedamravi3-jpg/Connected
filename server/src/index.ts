@@ -314,7 +314,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: await moderateText(body.text) });
     } catch (err) {
       // Fail closed: the app treats a non-200 as "couldn't check" and does not accept borderline public text.
-      console.error('moderation failed (failing closed):', err instanceof Error ? err.message : err);
+      console.error('moderation failed (failing closed):', err instanceof Error ? err.name : 'unknown'); // kind only, never text
       return send(res, 503, { error: 'Moderation unavailable.' });
     }
   }
@@ -337,16 +337,16 @@ const server = createServer(async (req, res) => {
       return send(res, 500, { error: 'Assistant is not configured.' });
     }
     if (err instanceof Anthropic.BadRequestError) {
-      console.error('Bad request to Anthropic:', err.message);
+      console.error('Bad request to Anthropic (status 400)'); // never the message: it can quote user text
       return send(res, 400, { error: 'The assistant couldn’t process that message.' });
     }
     if (err instanceof Anthropic.APIConnectionError) return send(res, 502, { error: 'Couldn’t reach the AI service.' });
     if (err instanceof Anthropic.APIError) {
-      console.error(`Anthropic API error ${err.status}:`, err.message);
+      console.error(`Anthropic API error ${err.status}`);
       return send(res, 502, { error: 'The AI service had a problem. Try again.' });
     }
     // Non-API errors, e.g. no credentials configured (the SDK throws before sending anything).
-    console.error(err);
+    console.error('assistant failed:', err instanceof Error ? err.name : 'unknown'); // the object can hold the request
     return send(res, 500, { error: 'The assistant isn’t available right now.' });
   }
 });
