@@ -25,16 +25,16 @@ export function parseBody(raw: string): { messages: ChatMessage[]; context: stri
     return 'Body must be JSON.';
   }
   const b = body as { messages?: unknown; context?: unknown };
-  if (!Array.isArray(b.messages) || b.messages.length === 0 || b.messages.length > 30) return 'messages must be a non-empty array (max 30).';
+  if (!Array.isArray(b.messages) || b.messages.length === 0 || b.messages.length > 12) return 'messages must be a non-empty array (max 12).';
   const messages: ChatMessage[] = [];
   for (const m of b.messages as { role?: unknown; content?: unknown }[]) {
     if ((m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string' || !m.content.trim()) return 'Each message needs a role (user|assistant) and text content.';
-    messages.push({ role: m.role, content: m.content.slice(0, 4000) });
+    messages.push({ role: m.role, content: m.content.slice(0, 2000) });
   }
   // The conversation must start with the user; drop the app's greeting if it leads.
   while (messages.length && messages[0].role !== 'user') messages.shift();
   if (!messages.length || messages[messages.length - 1].role !== 'user') return 'The last message must be from the user.';
-  const context = typeof b.context === 'string' ? b.context.slice(0, 20_000) : '';
+  const context = typeof b.context === 'string' ? b.context.slice(0, 12_000) : '';
   return { messages, context };
 }
 

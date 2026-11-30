@@ -9,10 +9,32 @@
 // optional GROQ_API_KEY / GROQ_MODERATION_MODEL (free moderation provider). Keys are read here only and never logged or returned.
 // Logs carry the error kind only: never messages, resume text, context, tokens or identifiers.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { extractText } from 'npm:unpdf@2';
+import { extractText, getDocumentProxy } from 'npm:unpdf@2.1.0';
+import { decodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { FAST_MODEL, MODEL, MODERATION_SYSTEM, RESUME_SCHEMA, RESUME_SYSTEM, SYSTEM, cleanEntries, parseBody } from '../_shared/assistantCore.ts';
 
 const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+/** Read at most `max` bytes of the body; null = too large. Content-Length is checked first, the stream count covers a missing or lying header. */
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') ?? 0) > max) return null;
+  const reader = req.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(n);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  return new TextDecoder().decode(all);
+}
+class BadRequest extends Error {}
+const parseJson = (raw: string) => { try { return JSON.parse(raw); } catch { throw new BadRequest('bad_json'); } };
 const kind = (e: unknown) => (e instanceof Error ? e.name : 'unknown');
 
 async function claude(body: Record<string, unknown>): Promise<{ text: string; stop: string | null }> {
@@ -33,7 +55,7 @@ async function moderateText(text: string): Promise<boolean> {
   const user = `Text to classify:\n<text>\n${text.slice(0, 2000)}\n</text>`;
   let out = '';
   const groq = Deno.env.get('GROQ_API_KEY');
-  if (groq) {
+  if (groq) try {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${groq}`, 'Content-Type': 'application/json' },
@@ -41,12 +63,13 @@ async function moderateText(text: string): Promise<boolean> {
         model: Deno.env.get('GROQ_MODERATION_MODEL') || 'openai/gpt-oss-120b', temperature: 0, max_completion_tokens: 512, reasoning_effort: 'low', include_reasoning: false,
         messages: [{ role: 'system', content: MODERATION_SYSTEM }, { role: 'user', content: user }],
       }),
-      signal: AbortSignal.timeout(6_000),
+      signal: AbortSignal.timeout(4_000), // the app waits 6 s in total
     });
     if (!res.ok) throw new Error(`provider_${res.status}`);
     const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     out = (j.choices?.[0]?.message?.content ?? '').trim().toUpperCase();
-  } else {
+  } catch { out = ''; }
+  if (!out) {
     out = (await claude({ model: FAST_MODEL, max_tokens: 5, system: MODERATION_SYSTEM, messages: [{ role: 'user', content: user }] })).text.toUpperCase();
   }
   if (out.startsWith('BLOCK')) return false;
@@ -69,19 +92,24 @@ Deno.serve(async (req) => {
     const { data, error } = await admin.rpc('rate_check_uid', { p_uid: uid, p_kind: k, p_limit_strict: strict, p_limit: limit, p_window: window });
     return !error && data === true; // a failing limiter means no AI call
   };
-  if (!(await allowed('ai_10m', 15, 30, '10 minutes')) || !(await allowed('ai_day', 60, 200, '1 day'))) return json(429, { error: 'You’ve reached the AI limit for now. Try again later.' });
+  // Chat-safety checks have their own bucket so ordinary messaging is never blocked by assistant use.
+  const ok = route === '/moderate' ? await allowed('ai_mod', 60, 120, '10 minutes') : (await allowed('ai_10m', 15, 30, '10 minutes')) && (await allowed('ai_day', 60, 200, '1 day'));
+  if (!ok) return json(429, { error: 'You’ve reached the AI limit for now. Try again later.' });
 
   try {
-    const raw = await req.text();
+    const raw = await readCapped(req, route === '/resume' ? 7_500_000 : 100_000);
+    if (raw === null) return json(413, { error: 'That request is too large.' });
     if (route === '/resume') {
       if (!(await allowed('ai_resume', 3, 10, '1 day'))) return json(429, { error: 'You’ve reached today’s resume import limit.' });
-      if (raw.length > 7_500_000) return json(413, { error: 'That PDF is too large.' });
-      const body = JSON.parse(raw) as { pdfBase64?: unknown };
+      const body = parseJson(raw) as { pdfBase64?: unknown };
       if (typeof body.pdfBase64 !== 'string' || !body.pdfBase64) return json(400, { error: 'pdfBase64 is required.' });
-      const bytes = Uint8Array.from(atob(body.pdfBase64), (c) => c.charCodeAt(0));
+      let bytes: Uint8Array;
+      try { bytes = decodeBase64(body.pdfBase64); } catch { return json(400, { error: 'That file isn’t a PDF.' }); }
       if (bytes.length > 5_000_000) return json(413, { error: 'That PDF is over 5 MB.' });
       if (new TextDecoder('latin1').decode(bytes.subarray(0, 5)) !== '%PDF-') return json(400, { error: 'That file isn’t a PDF.' });
-      const { text } = await extractText(bytes, { mergePages: true });
+      const pdf = await getDocumentProxy(bytes);
+      if (pdf.numPages > 10) return json(413, { error: 'Resumes over 10 pages can’t be imported. Add your experience by hand instead.' });
+      const { text } = await extractText(pdf, { mergePages: true });
       const resume = text.replace(/\s+\n/g, '\n').trim();
       if (resume.length < 80) return json(422, { error: 'This PDF has no readable text (it may be a scan).' });
       const r = await claude({
@@ -93,7 +121,7 @@ Deno.serve(async (req) => {
       return json(200, { experiences });
     }
     if (route === '/moderate') {
-      const body = JSON.parse(raw) as { text?: unknown };
+      const body = parseJson(raw) as { text?: unknown };
       if (typeof body.text !== 'string' || !body.text.trim()) return json(400, { error: 'text is required.' });
       return json(200, { ok: await moderateText(body.text) });
     }
@@ -109,6 +137,7 @@ Deno.serve(async (req) => {
       : r.stop === 'max_tokens' ? `${r.text}\n\n(I ran out of room. Ask me to continue.)` : r.text || 'Sorry, I didn’t get that. Could you rephrase?';
     return json(200, { text });
   } catch (e) {
+    if (e instanceof BadRequest) return json(400, { error: 'Body must be JSON.' });
     console.error(`assistant ${route} failed:`, kind(e), e instanceof Error && /^(not_configured|provider_\d+|unclear_answer)$/.test(e.message) ? e.message : '');
     return json(route === '/moderate' ? 503 : e instanceof Error && e.message === 'not_configured' ? 503 : 502, { error: route === '/moderate' ? 'Moderation unavailable.' : 'The assistant isn’t available right now.' });
   }
