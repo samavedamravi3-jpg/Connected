@@ -1,3 +1,4 @@
+set local lock_timeout = '5s'; -- fail fast rather than queue behind a long query on a live database
 -- Nationwide discovery. (1) nearby_profiles: PostGIS distance filter (uses profiles_area_geog_idx), ordered nearest-first,
 -- paged, radius up to 100 mi. (2) event source registry: each source has a label and a home area. (3) nearby_external_events:
 -- location-aware, paged event reads. Nothing here assumes a city; callers must pass the area the member chose.
