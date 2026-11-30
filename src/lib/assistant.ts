@@ -1,11 +1,10 @@
 /**
  * The in-app assistant.
  *
- * - Built-in engine (default): understands common questions about finding people, writing a first
+ * - Built-in engine: the Connected assistant screen always uses this. Understands finding people, writing a first
  *   message, where to meet, and how the app works. Runs on the phone, no AI service or key needed.
- * - Claude mode: when EXPO_PUBLIC_ASSISTANT_URL points at the proxy in /server, questions go to
- *   Claude through that proxy (which keeps the API key off the phone). If it fails, we fall back
- *   to the built-in engine.
+ * - Optional Claude transport is retained for callers that explicitly opt in. The assistant screen
+ *   does not use it. Resume import and chat moderation have separate provider calls.
  */
 import { aiAllowed } from './aiConsent';
 import { assistantUrl } from './assistantUrl';
@@ -13,6 +12,7 @@ import { CHALLENGES, LANGUAGES, TRAITS, fieldLabel, foodLabel } from '@/data/opt
 import type { ChallengeId, ConnectionRequest, FieldId, Person, Prefs, Profile, TraitId } from '@/data/types';
 import { effectiveSkills } from './experience';
 import { conversationStarter, firstName, fullName, matchPoints, matchScore, matchStrength } from './match';
+import { aiHeaders } from './aiAuth';
 
 export type AssistantAction = { label: string; href: '/search' | '/open-door' | '/(tabs)/events' | '/(tabs)/inbox' | '/(tabs)/profile' | '/privacy' | '/onboarding' | '/person/[id]'; params?: Record<string, string> };
 export type AssistantMsg = {
@@ -126,7 +126,7 @@ function lineFor(p: Person, prefs: Prefs) {
 export function builtInReply(input: string, ctx: AssistantContext): AssistantMsg {
   const t = input.toLowerCase().trim();
   const me = firstName(ctx.profile.name);
-  const named = findNamedPerson(t, ctx.people);
+  const named = findNamedPerson(t, ctx.people.filter((p) => !ctx.blocked.includes(p.id)));
   const base = { id: uid(), role: 'assistant' as const, source: 'built-in' as const };
 
   // About a specific person
@@ -164,7 +164,7 @@ export function builtInReply(input: string, ctx: AssistantContext): AssistantMsg
   }
 
   // Greetings and "what can you do"
-  if (/^(hi|hey|hello|yo|good (morning|afternoon|evening))\b/.test(t) || has(t, ['what can you do', 'help me', 'how does this work', 'what is this app'])) {
+  if (/^(hi|hey|hello|yo|good (morning|afternoon|evening))[!.?\s]*$/.test(t) || /^(help|help me)[!.?\s]*$/.test(t) || has(t, ['what can you do', 'what can you help', 'how does this work', 'what is this app'])) {
     return {
       ...base,
       text: `Hi${me ? ` ${me}` : ''}! I can help you find the right people nearby, write a first message, pick a place to meet, and find your way around Connected. What would help right now?`,
@@ -196,11 +196,12 @@ export function builtInReply(input: string, ctx: AssistantContext): AssistantMsg
 
   // First-message help (no name given)
   if (has(t, ['first message', 'what do i say', 'what should i say', 'how do i approach', 'opener', 'nervous', 'awkward', 'shy', 'reach out'])) {
+    const firstPick = recommend('', ctx).picks[0];
     return {
       ...base,
       text:
         'A good first message is short and specific:\n\n1. Who you are, in one line.\n2. Why them. Mention something real from their profile.\n3. A small, clear ask, like 15 minutes for coffee or a quick video call.\n\nOn any profile, the "Say hello" box drafts one for you in a Friendly, Direct or Short style. Tell me a name and I’ll draft one here.',
-      suggestions: ['Who should I connect with?', `Help me message ${firstName(recommend('', ctx).picks[0]?.name ?? 'Maya')}`],
+      suggestions: firstPick ? ['Who should I connect with?', `Help me message ${firstName(firstPick.name)}`] : ['Who should I connect with?'],
     };
   }
 
@@ -209,7 +210,7 @@ export function builtInReply(input: string, ctx: AssistantContext): AssistantMsg
     return { ...base, text: 'An Open Door is a short, in-person chat you offer at a public place and time you pick. You choose topics, how long each chat is, and who can see the exact place. It ends automatically at the end time.', actions: [{ label: 'Offer an Open Door', href: '/open-door' }] };
   }
   if (has(t, ['event', 'hackathon', 'meetup', 'career fair'])) {
-    return { ...base, text: 'The Events tab lists networking nights, career events and hackathons around Charlotte. Filter by type, date and distance, and save ones you like. Saving is private.', actions: [{ label: 'Open Events', href: '/(tabs)/events' }] };
+    return { ...base, text: 'The Events tab lists networking nights, career events and hackathons near the area you choose. Filter by type, date and distance, and save ones you like. Saving is private.', actions: [{ label: 'Open Events', href: '/(tabs)/events' }] };
   }
   if (has(t, ['hotspot', 'busy area', 'hub', 'where are people', 'colored circles', 'busy'])) {
     return { ...base, text: 'The colored zones on the map are hotspots, areas where offices, campuses and meetups cluster. Purple is a major hub, pink is an active hub, teal is an emerging spot. Tap a hotspot’s name for details and how many people from your network are there. Turn them on or off with the flame button.' };
@@ -235,6 +236,7 @@ export function builtInReply(input: string, ctx: AssistantContext): AssistantMsg
   if (has(t, ['show more', 'more options', 'others', 'anyone else'])) {
     const { picks } = recommend('', ctx);
     const more = ctx.people.filter((p) => !picks.includes(p) && !ctx.blocked.includes(p.id)).sort((a, b) => matchScore(b, ctx.prefs) - matchScore(a, ctx.prefs)).slice(0, 3);
+    if (!more.length) return { ...base, text: 'There aren’t more people to show right now. Try changing your search.', actions: [{ label: 'Search people', href: '/search' }] };
     return { ...base, text: `A few more:\n\n${more.map((p) => lineFor(p, ctx.prefs)).join('\n')}`, people: more.map((p) => p.id) };
   }
   if (has(t, ['thank', 'thanks', 'ty'])) return { ...base, text: 'Anytime. Good luck reaching out!' };
@@ -272,12 +274,14 @@ export function contextForClaude(ctx: AssistantContext): string {
 export async function claudeReply(history: AssistantMsg[], ctx: AssistantContext): Promise<AssistantMsg | null> {
   const url = assistantUrl();
   if (!url || !aiAllowed()) return null; // nothing leaves the phone until the user allows AI in Privacy & data
+  const headers = await aiHeaders();
+  if (!headers) return null;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45_000);
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-app-token': process.env.EXPO_PUBLIC_ASSISTANT_TOKEN ?? '' },
+      headers,
       body: JSON.stringify({
         messages: history.slice(-12).map((m) => ({ role: m.role, content: m.text })),
         context: contextForClaude(ctx),

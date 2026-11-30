@@ -12,8 +12,10 @@
  *
  * Env:
  *   ANTHROPIC_API_KEY  required (or an `ant auth login` profile when running locally)
- *   APP_TOKEN          required shared token for the app routes (header x-app-token). Unset = those routes answer 503
- *                      (fail closed). It ships inside the app, so it is a speed bump, not a secret: the per-IP limit stays.
+ *   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY  required: app routes need a signed-in user (header Authorization: Bearer <Supabase
+ *                      session token>), verified with Supabase Auth. Unset = 503 (fail closed). No shared secret ships in the app.
+ *                      Per-user budgets: 30 requests / 10 min and 200 cost units / day (a resume costs 5). In memory: run one
+ *                      instance, or move the counters to a shared store before scaling out.
  *   TRUST_PROXY_HOPS   number of reverse proxies in front of this server that append to x-forwarded-for (default 0 =
  *                      none: the socket address is used and the header ignored). Set 1 behind one platform proxy.
  *   GROQ_API_KEY       optional; free moderation provider (console.groq.com/keys). GROQ_MODERATION_MODEL overrides the model
@@ -25,12 +27,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { extractText } from 'unpdf';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { clientIp, tokenOk } from './net.ts';
+import { makeLimiter, makeVerifier } from './auth.ts';
 import { AI_FIELDS, AI_SYSTEM, VERDICT_SCHEMA, aiUserMessage, parseVerdicts, type AiField, type Verdict } from '../../supabase/functions/_shared/moderationAi.ts';
 
 const MODEL = 'claude-opus-5-5';
 const MODERATION_MODEL = 'claude-haiku-5-5';
 const PORT = Number(process.env.PORT ?? 8787);
-const APP_TOKEN = process.env.APP_TOKEN ?? '';
+const verifyUser = makeVerifier(process.env.SUPABASE_URL ?? '', process.env.SUPABASE_PUBLISHABLE_KEY ?? '');
+const userLimit = makeLimiter([[30, 10 * 60_000], [200, 24 * 3_600_000]]);
 const TRUST_PROXY_HOPS = Math.max(0, Math.floor(Number(process.env.TRUST_PROXY_HOPS ?? 0)) || 0);
 const client = new Anthropic();
 
@@ -124,9 +128,11 @@ async function moderateText(text: string): Promise<boolean> {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.GROQ_MODERATION_MODEL ?? 'llama-3.3-70b-versatile',
+        model: process.env.GROQ_MODERATION_MODEL ?? 'openai/gpt-oss-120b',
         temperature: 0,
-        max_tokens: 64,
+        max_completion_tokens: 512,
+        reasoning_effort: 'low',
+        include_reasoning: false,
         messages: [{ role: 'system', content: MODERATION_SYSTEM }, { role: 'user', content: user }],
       }),
       signal: AbortSignal.timeout(5_000),
@@ -153,9 +159,11 @@ async function moderateFields(fields: Partial<Record<AiField, string>>): Promise
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: process.env.GROQ_MODERATION_MODEL ?? 'llama-3.3-70b-versatile',
+        model: process.env.GROQ_MODERATION_MODEL ?? 'openai/gpt-oss-120b',
         temperature: 0,
-        max_tokens: 300,
+        max_completion_tokens: 1024,
+        reasoning_effort: 'low',
+        include_reasoning: false,
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: AI_SYSTEM }, { role: 'user', content: user }],
       }),
@@ -265,15 +273,19 @@ async function readBody(req: IncomingMessage, max = 200_000): Promise<string> {
 }
 
 const server = createServer(async (req, res) => {
+  // Same paths as the hosted edge function: /assistant, /assistant/resume, /assistant/moderate (the short forms still work).
+  req.url = (req.url ?? '').replace(/^\/assistant(?=\/)/, '');
   if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, model: MODEL });
   if (req.method !== 'POST' || (req.url !== '/assistant' && req.url !== '/moderate' && req.url !== '/resume')) return send(res, 404, { error: 'Not found' });
   const fromFn = req.url === '/moderate' && isServer(req);
-  if (!fromFn) {
-    if (!APP_TOKEN) return send(res, 503, { error: 'Assistant is not configured.' }); // fail closed without APP_TOKEN
-    if (!tokenOk(req.headers['x-app-token'], APP_TOKEN)) return send(res, 401, { error: 'Unauthorized' });
-  }
   const ip = clientIp(req.headers['x-forwarded-for'], req.socket.remoteAddress, TRUST_PROXY_HOPS);
-  if (!fromFn && limited(ip)) return send(res, 429, { error: 'Too many requests. Try again in a few minutes.' });
+  if (!fromFn) {
+    if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) return send(res, 503, { error: 'Assistant is not configured.' }); // fail closed
+    if (limited(ip)) return send(res, 429, { error: 'Too many requests. Try again in a few minutes.' }); // also bounds failed sign-in checks
+    const uid = await verifyUser(req.headers.authorization);
+    if (!uid) return send(res, 401, { error: 'Sign in to use this.' });
+    if (!userLimit(uid, req.url === '/resume' ? 5 : 1)) return send(res, 429, { error: 'You’ve reached the AI limit for now. Try again later.' });
+  }
 
   if (req.url === '/resume') {
     try {
@@ -308,7 +320,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: await moderateText(body.text) });
     } catch (err) {
       // Fail closed: the app treats a non-200 as "couldn't check" and does not accept borderline public text.
-      console.error('moderation failed (failing closed):', err instanceof Error ? err.message : err);
+      console.error('moderation failed (failing closed):', err instanceof Error ? err.name : 'unknown'); // kind only, never text
       return send(res, 503, { error: 'Moderation unavailable.' });
     }
   }
@@ -331,23 +343,23 @@ const server = createServer(async (req, res) => {
       return send(res, 500, { error: 'Assistant is not configured.' });
     }
     if (err instanceof Anthropic.BadRequestError) {
-      console.error('Bad request to Anthropic:', err.message);
+      console.error('Bad request to Anthropic (status 400)'); // never the message: it can quote user text
       return send(res, 400, { error: 'The assistant couldn’t process that message.' });
     }
     if (err instanceof Anthropic.APIConnectionError) return send(res, 502, { error: 'Couldn’t reach the AI service.' });
     if (err instanceof Anthropic.APIError) {
-      console.error(`Anthropic API error ${err.status}:`, err.message);
+      console.error(`Anthropic API error ${err.status}`);
       return send(res, 502, { error: 'The AI service had a problem. Try again.' });
     }
     // Non-API errors, e.g. no credentials configured (the SDK throws before sending anything).
-    console.error(err);
+    console.error('assistant failed:', err instanceof Error ? err.name : 'unknown'); // the object can hold the request
     return send(res, 500, { error: 'The assistant isn’t available right now.' });
   }
 });
 
 server.listen(PORT, () => {
   console.log(`Connected assistant proxy on http://localhost:${PORT} (model ${MODEL})`);
-  if (!APP_TOKEN) console.warn('No APP_TOKEN set: /assistant, /resume and the app\'s /moderate check answer 503 until it is.');
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) console.warn('SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY not set: /assistant, /resume and the app\'s /moderate check answer 503 until they are.');
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
     console.warn('No ANTHROPIC_API_KEY set. Requests will fail unless an `ant auth login` profile is available.');
   }

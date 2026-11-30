@@ -17,7 +17,7 @@ setup(){
 }
 echo "### A: stub -> schema.sql -> all migrations"
 if setup ta schema_then_migrations; then echo "A setup OK"; else echo "A setup FAILED"; exit 1; fi
-for t in id_gate consent moderation nearby review_fixes external_events events_sync_scheduler; do
+for t in id_gate consent moderation nearby review_fixes external_events events_sync_scheduler nationwide security; do
   psqlf ta < supabase/tests/$t.sql >$T/out_$t.txt 2>&1; rc=$?   # status of psql itself, not of a pipe
   if [ $rc -eq 0 ] && grep -q "all checks passed" $T/out_$t.txt; then echo "PASS $t (psql exit 0)"; else echo "FAIL $t (psql exit $rc)"; grep -v NOTICE $T/out_$t.txt | tail -4; fail=1; fi
 done

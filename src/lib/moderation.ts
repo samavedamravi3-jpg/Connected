@@ -15,6 +15,7 @@ import { checkText, PROFILE_TEXT, profileRuleErrors, type FieldError, type Field
 import type { Experience } from '@/data/types';
 
 export { checkText, normalize, normalizeRaw, profileRuleErrors, PROFILE_TEXT, type FieldError, type FieldKind } from '../../supabase/functions/_shared/moderationRules';
+import { aiHeaders } from './aiAuth';
 
 export type ModerationResult = RuleResult | { ok: false; reason: 'ai' | 'ai_unavailable' };
 
@@ -105,12 +106,14 @@ export async function aiModerate(text: string): Promise<ModerationResult & { ski
   const base = assistantUrl();
   if (!base) return { ok: true, skipped: true };
   if (!text.trim()) return { ok: true };
+  const headers = await aiHeaders();
+  if (!headers) return { ok: false, reason: 'ai_unavailable' }; // not signed in: the proxy only serves signed-in users
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 6_000);
   try {
-    const res = await fetch(base.replace(/\/assistant\/?$/, '') + '/moderate', {
+    const res = await fetch(base.replace(/\/$/, '') + '/moderate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-app-token': process.env.EXPO_PUBLIC_ASSISTANT_TOKEN ?? '' },
+      headers,
       body: JSON.stringify({ text: text.slice(0, 2000) }),
       signal: ctrl.signal,
     });

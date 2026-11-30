@@ -61,7 +61,7 @@ The sparkle button on the map opens the **Connected assistant**. It recommends p
   ```bash
   cd server
   npm install
-  cp .env.example .env    # then put your ANTHROPIC_API_KEY and an APP_TOKEN in it
+  cp .env.example .env    # then put your ANTHROPIC_API_KEY, SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in it
   node --env-file=.env --import tsx src/index.ts
   ```
 

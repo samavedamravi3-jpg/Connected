@@ -10,6 +10,7 @@ import { AREAS, availabilityLabel } from '@/data/options';
 import type { Message, Person, Prefs, Profile } from '@/data/types';
 import { aiAllowed } from './aiConsent';
 import { firstName, fullName, sharedInterests } from './match';
+import { aiHeaders } from './aiAuth';
 
 export type AssistKind = 'reply' | 'plan' | 'question' | 'polish';
 export const ASSIST_KINDS: { id: AssistKind; label: string }[] = [
@@ -78,12 +79,14 @@ export async function chatAssist(kind: AssistKind, c: AssistCtx): Promise<Assist
     `CHAT (latest last):\n${c.messages.slice(-10).map((m) => `${m.from === 'me' ? 'Me' : firstName(c.name)}: ${m.text}`).join('\n') || '(no messages yet)'}`,
     kind === 'polish' ? `MY DRAFT: ${c.draft}` : '',
   ].join('\n\n');
+  const headers = await aiHeaders();
+  if (!headers) return builtInAssist(kind, c);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 30_000);
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-app-token': process.env.EXPO_PUBLIC_ASSISTANT_TOKEN ?? '' },
+      headers,
       body: JSON.stringify({ messages: [{ role: 'user', content: `${TASK[kind]} Reply with exactly 3 options, one per line, no numbering, no quotes, each under 200 characters.` }], context }),
       signal: ctrl.signal,
     });

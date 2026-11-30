@@ -2,9 +2,19 @@
 // Source: UNC Charlotte's public Localist calendar API (campusevents.charlotte.edu/api/2/events). robots.txt allows it
 // with Crawl-Delay: 1, so the caller spaces requests by at least one second.
 
-export const UNCC_SOURCE = 'uncc_localist';
-export const UNCC_ORIGIN = 'https://campusevents.charlotte.edu';
-export const UNCC_TZ = 'America/New_York';
+export type LocalistSource = { id: string; origin: string; timezone: string; label: string };
+/** Public Localist calendars (JSON API, robots.txt Crawl-Delay 1). Keep in step with the event_sources seed in the nationwide migration. */
+export const LOCALIST_SOURCES: LocalistSource[] = [
+  { id: 'uncc_localist', origin: 'https://campusevents.charlotte.edu', timezone: 'America/New_York', label: 'UNC Charlotte Events Calendar' },
+  { id: 'stanford_localist', origin: 'https://events.stanford.edu', timezone: 'America/Los_Angeles', label: 'Stanford Events' },
+  { id: 'uoregon_localist', origin: 'https://calendar.uoregon.edu', timezone: 'America/Los_Angeles', label: 'University of Oregon Events' },
+  { id: 'utexas_localist', origin: 'https://calendar.utexas.edu', timezone: 'America/Chicago', label: 'UT Austin Events' },
+  { id: 'fsu_localist', origin: 'https://calendar.fsu.edu', timezone: 'America/New_York', label: 'Florida State University Events' },
+  { id: 'ucsd_localist', origin: 'https://calendar.ucsd.edu', timezone: 'America/Los_Angeles', label: 'UC San Diego Events' },
+];
+export const UNCC_SOURCE = LOCALIST_SOURCES[0].id;
+export const UNCC_ORIGIN = LOCALIST_SOURCES[0].origin;
+export const UNCC_TZ = LOCALIST_SOURCES[0].timezone;
 
 export type ExternalEventRow = {
   source: string;
@@ -32,7 +42,7 @@ const coord = (x: unknown, lim: number): number | null => {
 const MAX_SPAN_MS = 72 * 3_600_000; // multi-week calendar entries (breaks, deadlines) are not events
 
 /** Turn one Localist page into rows. null = the payload is not a Localist events page at all (a failed page, never "no events"). */
-export function normalizeLocalist(json: unknown, nowMs: number): { rows: ExternalEventRow[]; skipped: number; nextPage: number | null } | null {
+export function normalizeLocalist(json: unknown, nowMs: number, src: LocalistSource = LOCALIST_SOURCES[0]): { rows: ExternalEventRow[]; skipped: number; nextPage: number | null } | null {
   if (!isObj(json) || !Array.isArray(json.events)) return null;
   const rows: ExternalEventRow[] = [];
   let skipped = 0;
@@ -42,7 +52,7 @@ export function normalizeLocalist(json: unknown, nowMs: number): { rows: Externa
     const title = e ? str(e.title, 200) : null;
     const types = e && isObj(e.filters) && Array.isArray(e.filters.event_types) ? e.filters.event_types : [];
     const academic = types.some((t) => isObj(t) && t.name === 'Academic Calendar');
-    if (!e || !url || !url.startsWith(`${UNCC_ORIGIN}/`) || !title || e.status !== 'live' || e.private === true || e.rejected === true || academic || /\b(cancell?ed|postponed)\b/i.test(title) || !Array.isArray(e.event_instances)) {
+    if (!e || !url || !url.startsWith(`${src.origin}/`) || !title || e.status !== 'live' || e.private === true || e.rejected === true || academic || /\b(cancell?ed|postponed)\b/i.test(title) || !Array.isArray(e.event_instances)) {
       skipped++;
       continue;
     }
@@ -61,14 +71,14 @@ export function normalizeLocalist(json: unknown, nowMs: number): { rows: Externa
         continue;
       }
       rows.push({
-        source: UNCC_SOURCE,
+        source: src.id,
         source_id: String(i.id),
         source_url: url,
         title,
         description: str(e.description_text, 1200) ?? '',
         starts_at: new Date(start).toISOString(),
         ends_at: new Date(end).toISOString(),
-        timezone: UNCC_TZ,
+        timezone: src.timezone,
         venue_name: str(e.location_name, 200),
         address: str(e.address, 300),
         lat: hasCoord ? lat : null,

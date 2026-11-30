@@ -2,12 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEMO_INCOMING } from '@/data/demo';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { AREA_KEY, PRIVATE_STORAGE_KEYS, STATE_KEY, shouldWipeLocal } from '@/lib/accountSwitch';
 import { dataSource, rememberPeople, setBackendUser, setShowDemo } from '@/data/source';
 import type { ConnectionRequest, Experience, IncomingRequest, LatLng, Message, OpenDoor, Prefs, Profile, RequestStatus } from '@/data/types';
 import {
   blockRemote, deleteMyPhoto, fetchHiddenEventIds, loadNearbyAlertPrefs, saveNearbyAlertPrefs, fetchMessages, fetchMyExperiences, syncMyExperiences, fetchMyRequests, fetchPeopleByIds, isRemoteId, loadMyDraft, loadMyRow, muteRemote, myRow, reportEventRemote, reportRemote, rowToMine, saveMyRow, unmuteRemote, type MyRow,
   sendRemoteMessage, sendRemoteRequest, setRemoteRequestStatus, subscribeToMine, unblockRemote, uploadMyPhoto, type RemoteMessage, type RemoteRequest,
   deleteMyAccount, fetchMyConsent, recordConsentRemote,
+  clearPhotoCache,
 } from '@/lib/backend';
 import { EXP_LIMITS, sortExperiences } from '@/lib/experience';
 import { cleanPrefLists, uniqueLabels } from '@/lib/lists';
@@ -24,7 +26,7 @@ import { createProfileSync, type SaveIssue, type SyncState } from '@/lib/profile
 import { NOT_VERIFIED, toVerification, type Verification } from '@/lib/verification';
 import { backendEnabled, supabase } from '@/lib/supabase';
 
-const KEY = 'opendoor.state.v1';
+const KEY = STATE_KEY;
 const REPLY_DELAY_MS = 6000;
 
 export type AppData = {
@@ -183,7 +185,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(fresh);
   const [hydrated, setHydrated] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [here, setHere] = useState<Here | null>(null);
+  const [here, setHereState] = useState<Here | null>(null);
+  // A manually chosen area is remembered across restarts (a GPS fix never is). It is a city-level choice, not private data.
+  const setHere = useCallback((h: Here) => {
+    setHereState(h);
+    if (!h.isGps) AsyncStorage.setItem(AREA_KEY, JSON.stringify({ latitude: h.coord.latitude, longitude: h.coord.longitude, label: h.label })).catch(() => {});
+  }, []);
+  useEffect(() => {
+    AsyncStorage.getItem(AREA_KEY).then((v) => {
+      try {
+        const a = v ? JSON.parse(v) : null;
+        if (a && Math.abs(a.latitude) <= 90 && Math.abs(a.longitude) <= 180 && typeof a.label === 'string') {
+          setHereState((cur) => cur ?? { coord: { latitude: a.latitude, longitude: a.longitude }, label: a.label.slice(0, 80), isGps: false });
+        }
+      } catch { /* a bad saved value just means "no area chosen" */ }
+    }).catch(() => {});
+  }, []);
   const [session, setSession] = useState<Session | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const [authReady, setAuthReady] = useState(!backendEnabled);
@@ -302,8 +319,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // ---- Auth -------------------------------------------------------------------------------------
   const applySession = useCallback((s: { user: { id: string; email?: string } } | null) => {
     const next = s ? { userId: s.user.id, email: s.user.email ?? '' } : null;
-    const changedAccount = sessionRef.current?.userId !== next?.userId;
+    const prevId = sessionRef.current?.userId ?? null;
+    const changedAccount = prevId !== (next?.userId ?? null);
     sessionRef.current = next;
+    if (shouldWipeLocal(prevId, next?.userId)) {
+      // Sign-out or a different account: nothing of the previous person stays on the phone or in memory.
+      AsyncStorage.multiRemove([...PRIVATE_STORAGE_KEYS]).catch(() => {});
+      setData(fresh());
+      setRemote({ requests: [], messages: [] });
+      setHereState(null);
+      setRemoteHiddenEvents([]);
+      clearPhotoCache();
+    }
     if (changedAccount) {
       setIdRead(null);
       setConsentRead(null);
@@ -701,7 +728,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setData(fresh());
       },
     }),
-    [data, merged, hydrated, now, here, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, refreshId, serverConsent, refreshConsent, saveConsentToSession, applySession, sessionUserId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
+    [data, merged, hydrated, now, here, setHere, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, refreshId, serverConsent, refreshConsent, saveConsentToSession, applySession, sessionUserId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

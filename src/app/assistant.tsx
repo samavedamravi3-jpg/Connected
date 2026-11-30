@@ -1,16 +1,22 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui';
 import { dataSource } from '@/data/source';
 import type { Person } from '@/data/types';
-import { STARTER_SUGGESTIONS, builtInReply, claudeConfigured, claudeReply, type AssistantAction, type AssistantContext, type AssistantMsg } from '@/lib/assistant';
-import { allowed } from '@/lib/guard';
+import { builtInReply, type AssistantAction, type AssistantContext, type AssistantMsg } from '@/lib/assistant';
+import { allowedNow } from '@/lib/guard';
 import { firstName, matchStrength } from '@/lib/match';
 import { useApp } from '@/state/AppState';
 import { C, R, S, T } from '@/theme';
+
+const QUICK_STARTS = [
+  { label: 'Find people', question: 'Who should I connect with?' },
+  { label: 'Draft a message', question: 'Help me write a first message' },
+  { label: 'App help', question: 'What can you help me with in this app?' },
+];
 
 export default function AssistantScreen() {
   const app = useApp();
@@ -18,51 +24,40 @@ export default function AssistantScreen() {
   const list = useRef<FlatList<AssistantMsg>>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [text, setText] = useState('');
-  const [thinking, setThinking] = useState(false);
-  const usingClaude = claudeConfigured();
-  const [msgs, setMsgs] = useState<AssistantMsg[]>(() => [
-    {
-      id: 'hello',
-      role: 'assistant',
-      text: `Hi${app.profile.name ? ` ${firstName(app.profile.name)}` : ''}! I'm your Connected assistant. Ask me who to connect with, how to start a conversation, where to meet, or how anything in the app works.`,
-      suggestions: STARTER_SUGGESTIONS,
-      source: usingClaude ? 'claude' : 'built-in',
-    },
-  ]);
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  const [msgs, setMsgs] = useState<AssistantMsg[]>([]);
+  const nextId = useRef(0);
 
   useEffect(() => {
     let alive = true;
-    dataSource.listPeople().then((ps) => alive && setPeople(ps));
+    // App help still works if nearby profiles cannot be loaded.
+    dataSource.listPeople().then((ps) => alive && setPeople(ps)).catch(() => {});
     return () => { alive = false; };
   }, []);
 
-  const ctx: AssistantContext = { prefs: app.prefs, profile: app.profile, people, requests: app.requests, blocked: [...app.blocked, ...app.muted] };
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardOpen(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
-  const send = async (raw: string) => {
+  const visiblePeople = people.filter((p) => !app.blocked.includes(p.id) && !app.muted.includes(p.id));
+  const ctx: AssistantContext = { prefs: app.prefs, profile: app.profile, people: visiblePeople, requests: app.requests, blocked: [...app.blocked, ...app.muted] };
+
+  const send = (raw: string) => {
     const q = raw.trim();
-    if (!q || thinking) return;
-    if (!(await allowed('Your question', q))) return;
-    // The conversation only grows, so its length makes a unique id.
-    const userMsg: AssistantMsg = { id: `u${msgs.length}`, role: 'user', text: q };
-    const history = [...msgs, userMsg];
-    setMsgs(history);
+    if (!q || !allowedNow('Your question', q)) return;
+    // This assistant stays on-device, including its input check, regardless of AI consent.
+    const reply = builtInReply(q, ctx);
+    const userMsg: AssistantMsg = { id: `u${nextId.current++}`, role: 'user', text: q };
+    setMsgs((history) => [...history, userMsg, reply]);
     setText('');
-    setThinking(true);
-    let reply = usingClaude ? await claudeReply(history, ctx) : null;
-    if (!reply) {
-      // A short pause so the built-in reply doesn't feel jarring.
-      await new Promise((r) => setTimeout(r, 450));
-      reply = builtInReply(q, ctx);
-      if (usingClaude) reply = { ...reply, text: `${reply.text}\n\n(Couldn’t reach the AI service, so this answer came from the built-in assistant.)` };
-    }
-    setMsgs((m) => [...m, reply!]);
-    setThinking(false);
   };
 
   useEffect(() => {
     const t = setTimeout(() => list.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(t);
-  }, [msgs.length, thinking]);
+  }, [msgs.length, keyboardOpen]);
 
   const go = (a: AssistantAction) => {
     if (a.href.startsWith('/(tabs)')) router.dismissTo(a.href as '/(tabs)/inbox');
@@ -70,13 +65,14 @@ export default function AssistantScreen() {
   };
 
   const last = msgs[msgs.length - 1];
+  const showSuggestions = !keyboardOpen && !text.trim();
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[styles.header, { paddingTop: Platform.OS === 'android' ? insets.top + S.sm : S.md }]}>
         <View style={{ flex: 1 }}>
           <Text style={T.h2} accessibilityRole="header">Connected assistant</Text>
-          <Text style={T.small}>{usingClaude ? 'Powered by Claude' : 'Built-in assistant · works offline, no AI service'}</Text>
+          <Text style={T.small}>Built-in assistant</Text>
         </View>
         <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Close assistant" hitSlop={8} style={styles.close}>
           <Ionicons name="close" size={22} color={C.ink} />
@@ -86,12 +82,29 @@ export default function AssistantScreen() {
       <FlatList
         ref={list}
         data={msgs}
+        style={{ flex: 1 }}
         keyExtractor={(m) => m.id}
         contentContainerStyle={{ padding: S.lg, gap: S.md }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListEmptyComponent={
+          <View style={styles.welcome}>
+            <Text style={T.h2} accessibilityRole="header">Hi{app.profile.name ? `, ${firstName(app.profile.name)}` : ''}. What can I help with?</Text>
+            {!keyboardOpen ? <Text style={styles.welcomeText}>Find people, start a conversation, or get app help.</Text> : null}
+            {showSuggestions ? (
+              <View style={styles.row}>
+                {QUICK_STARTS.map((s) => (
+                  <Pressable key={s.label} onPress={() => send(s.question)} accessibilityRole="button" style={({ pressed }) => [styles.suggest, pressed && { backgroundColor: C.accentSoft }]}>
+                    <Text style={styles.suggestText}>{s.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        }
         renderItem={({ item }) => {
           const mine = item.role === 'user';
-          const cards = (item.people ?? []).map((id) => people.find((p) => p.id === id)).filter((p): p is Person => !!p);
+          const cards = (item.people ?? []).map((id) => visiblePeople.find((p) => p.id === id)).filter((p): p is Person => !!p);
           return (
             <View style={{ gap: S.sm, alignItems: mine ? 'flex-end' : 'flex-start' }}>
               <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
@@ -130,36 +143,30 @@ export default function AssistantScreen() {
           );
         }}
         ListFooterComponent={
-          thinking ? (
-            <View style={[styles.bubble, styles.theirs, { marginTop: S.md }]} accessibilityLabel="Assistant is typing">
-              <Text style={[styles.bubbleText, { color: C.ink3 }]}>Thinking…</Text>
+          showSuggestions && last?.role === 'assistant' && last.suggestions?.length ? (
+            <View style={[styles.row, { marginTop: S.md }]}>
+              {last.suggestions.slice(0, 2).map((s) => (
+                <Pressable key={s} onPress={() => send(s)} accessibilityRole="button" style={({ pressed }) => [styles.suggest, pressed && { backgroundColor: C.accentSoft }]}>
+                  <Text style={styles.suggestText}>{s}</Text>
+                </Pressable>
+              ))}
             </View>
           ) : undefined
         }
       />
 
-      {last?.role === 'assistant' && last.suggestions?.length && !thinking ? (
-        <View style={styles.suggestWrap}>
-          {last.suggestions.map((s) => (
-            <Pressable key={s} onPress={() => send(s)} accessibilityRole="button" style={({ pressed }) => [styles.suggest, pressed && { backgroundColor: C.accentSoft }]}>
-              <Text style={styles.suggestText}>{s}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
-      <View style={[styles.composer, { paddingBottom: insets.bottom + S.sm }]}>
+      <View style={[styles.composer, { paddingBottom: (keyboardOpen ? 0 : insets.bottom) + S.sm }]}>
         <TextInput
           value={text}
           onChangeText={setText}
-          placeholder="Ask about people, messages, or the app"
+          placeholder="Ask Connected…"
           placeholderTextColor={C.ink3}
           style={styles.input}
           multiline
           onSubmitEditing={() => send(text)}
           accessibilityLabel="Message the assistant"
         />
-        <Pressable onPress={() => send(text)} disabled={!text.trim() || thinking} accessibilityRole="button" accessibilityLabel="Send" style={[styles.sendBtn, (!text.trim() || thinking) && { opacity: 0.4 }]}>
+        <Pressable onPress={() => send(text)} disabled={!text.trim()} accessibilityRole="button" accessibilityLabel="Send" accessibilityState={{ disabled: !text.trim() }} style={[styles.sendBtn, !text.trim() && { opacity: 0.4 }]}>
           <Ionicons name="arrow-up" size={20} color={C.white} />
         </Pressable>
       </View>
@@ -170,6 +177,8 @@ export default function AssistantScreen() {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingBottom: S.md, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.bg },
   close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg2 },
+  welcome: { gap: S.md, paddingVertical: S.lg },
+  welcomeText: { fontSize: 15, lineHeight: 22, color: C.ink3 },
   bubble: { maxWidth: '88%', paddingHorizontal: S.md, paddingVertical: 10, borderRadius: R.lg },
   mine: { backgroundColor: C.accent, borderBottomRightRadius: R.sm - 2 },
   theirs: { backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderBottomLeftRadius: R.sm - 2 },
@@ -177,10 +186,9 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: S.md, padding: S.sm, paddingRight: S.md, borderRadius: R.md, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface },
   cardName: { fontSize: 15, fontWeight: '600', color: C.ink },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.accent, paddingHorizontal: S.md, minHeight: 40, borderRadius: R.md },
-  actionText: { color: C.white, fontWeight: '600', fontSize: 14 },
-  suggestWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm, paddingHorizontal: S.lg, paddingBottom: S.sm },
-  suggest: { paddingHorizontal: 12, minHeight: 40, justifyContent: 'center', borderRadius: R.md, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface },
+  action: { flexDirection: 'row', maxWidth: '100%', alignItems: 'center', gap: 6, backgroundColor: C.accent, paddingHorizontal: S.md, paddingVertical: S.sm, minHeight: 44, borderRadius: R.md },
+  actionText: { flexShrink: 1, color: C.white, fontWeight: '600', fontSize: 14 },
+  suggest: { maxWidth: '100%', paddingHorizontal: S.md, paddingVertical: S.sm, minHeight: 44, justifyContent: 'center', borderRadius: R.pill, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface },
   suggestText: { fontSize: 14, color: C.accent, fontWeight: '600' },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: S.sm, paddingHorizontal: S.md, paddingTop: S.sm, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.surface },
   input: { flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: C.line2, borderRadius: R.lg, paddingHorizontal: S.md, paddingVertical: 11, fontSize: 16, color: C.ink, backgroundColor: C.bg },

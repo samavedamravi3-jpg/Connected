@@ -97,6 +97,7 @@ export const PRIVACY: LegalDoc = {
           'Other members: your first and last name, photo, organization, role, interests and the answers you chose to share, and an approximate area (about 1 km) if you share it. Never your email, exact position, resume file or ID details.',
           'People in a conversation: the messages and notes in it.',
           'Us: the founders can access the database and server logs to run and protect the service, to handle reports and to answer legal requests.',
+          'Error and sync logs: our servers keep short operational logs (what failed, not what you wrote). They are meant to exclude message text, resumes, tokens, precise locations and identity data. We use no third-party crash-reporting service.',
           'Our providers: only what they need to do their job, as listed below. We do not sell your personal information and do not share it for advertising.',
           'Authorities: when the law requires it, or to protect someone’s safety.',
         ],

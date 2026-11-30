@@ -4,12 +4,15 @@
  *  - Devpost (public hackathon listing): hackathons in the Charlotte area plus open online ones.
  * Results are cached for 10 minutes. If both sources fail, the Events tab offers demo events instead.
  */
-import { CHARLOTTE_CENTER } from '@/data/options';
-import type { CommunityEvent, EventCategory, FieldId } from '@/data/types';
+import type { CommunityEvent, EventCategory, FieldId, LatLng } from '@/data/types';
+import { distanceMi } from './geo';
 import { meetupPhotoUrl } from './eventImage';
 import { FIELD_QUERIES, classifyField } from './fieldClassifier';
 import { fetchExternalEvents } from './externalEvents';
 import { DEMO_ALLOWED } from './appConfig';
+
+// The unofficial Meetup/Devpost demo sources below are tuned for Charlotte only; they never run for anywhere else.
+const CHARLOTTE_CENTER = { latitude: 35.2271, longitude: -80.8431 };
 
 /**
  * Meetup's and Devpost's public endpoints answer without a key, but neither has granted Connected API access and their
@@ -22,7 +25,8 @@ const DEVPOST = 'https://devpost.com/api/hackathons';
 const UA = { 'User-Agent': 'Connected-hackathon-app/1.0 (github.com/kartik215/connected)' };
 const CACHE_MS = 10 * 60_000;
 
-let cache: { at: number; events: CommunityEvent[]; errors: string[] } | null = null;
+let cache: { key: string; at: number; events: CommunityEvent[]; errors: string[] } | null = null;
+export type Where = { center: LatLng; radiusMi: number };
 const byId = new Map<string, CommunityEvent>();
 export const getLiveEvent = (id: string) => byId.get(id);
 
@@ -185,8 +189,11 @@ async function locate(place: string): Promise<{ latitude: number; longitude: num
 
 export type LiveResult = { events: CommunityEvent[]; errors: string[]; fetchedAt: number };
 
-export async function fetchLiveEvents(force = false): Promise<LiveResult> {
-  if (!force && cache && Date.now() - cache.at < CACHE_MS) return { events: cache.events, errors: cache.errors, fetchedAt: cache.at };
+/** No `where` (location unknown) means no events: the caller asks the member to choose an area first. */
+export async function fetchLiveEvents(force = false, where?: Where): Promise<LiveResult> {
+  if (!where) return { events: [], errors: [], fetchedAt: Date.now() };
+  const key = `${where.center.latitude.toFixed(2)},${where.center.longitude.toFixed(2)},${where.radiusMi}`;
+  if (!force && cache && cache.key === key && Date.now() - cache.at < CACHE_MS) return { events: cache.events, errors: cache.errors, fetchedAt: cache.at };
   const errors: string[] = [];
   const settle = async <T,>(label: string, p: Promise<T>, fallback: T): Promise<T> => {
     try {
@@ -197,13 +204,13 @@ export async function fetchLiveEvents(force = false): Promise<LiveResult> {
     }
   };
 
-  const official = await settle('Connected listings', fetchExternalEvents(), { events: [] as CommunityEvent[], freshAt: null as number | null });
-  if (!UNOFFICIAL_SOURCES) {
+  const official = await settle('Connected listings', fetchExternalEvents(where.center, where.radiusMi), { events: [] as CommunityEvent[], freshAt: null as number | null });
+  if (!UNOFFICIAL_SOURCES || distanceMi(where.center, CHARLOTTE_CENTER) > 40) {
     // A signed-in read that failed is an error; an empty table is just "no listings yet".
     if (errors.length) throw new Error('events_unavailable'); // shown as "couldn't load", never as "no events"
     const events = official.events.filter((e) => e.end > Date.now()).sort((a, b) => a.start - b.start);
     events.forEach((e) => byId.set(e.id, e));
-    cache = { at: Date.now(), events, errors: [...new Set(errors)] };
+    cache = { key, at: Date.now(), events, errors: [...new Set(errors)] };
     return { events, errors: cache.errors, fetchedAt: official.freshAt ?? cache.at };
   }
 
@@ -250,6 +257,6 @@ export async function fetchLiveEvents(force = false): Promise<LiveResult> {
     .sort((a, b) => a.start - b.start);
 
   events.forEach((e) => byId.set(e.id, e));
-  cache = { at: now, events, errors: [...new Set(errors)] };
+  cache = { key, at: now, events, errors: [...new Set(errors)] };
   return { events, errors: cache.errors, fetchedAt: now };
 }

@@ -104,7 +104,7 @@ function kindOf(h: NominatimHit, food: FoodId | null): string {
 
 function areaOf(h: NominatimHit): string {
   const a = h.address ?? {};
-  return a.neighbourhood || a.suburb || a.quarter || a.road || a.city || 'Charlotte';
+  return a.neighbourhood || a.suburb || a.quarter || a.road || a.city || 'Nearby';
 }
 
 function matchesFood(h: NominatimHit, food: FoodId): boolean {

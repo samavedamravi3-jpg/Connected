@@ -2,7 +2,7 @@
  * Everything that talks to Supabase. Screens and state call these functions; nothing else imports
  * the client directly. All reads go through row level security (see supabase/schema.sql).
  */
-import { CHARLOTTE_CENTER, statusLabel } from '@/data/options';
+import { statusLabel } from '@/data/options';
 import type {
   AvailabilityId, ChallengeId, DietId, Experience, FieldId, FoodId, GoalId, LatLng, MeetMode, Mode, Person, Prefs, Profile, RequestStatus, ShareMode, StatusId, TraitId,
 } from '@/data/types';
@@ -96,7 +96,8 @@ export function rowToPerson(r: ProfileRow): Person {
     offers: r.mode === 'seeking' ? ['peers'] : ['mentorship', 'advice', 'peers'],
     availability: r.availability?.length ? r.availability : ['week'],
     areaName: hidden ? 'Meets at public places' : r.area_name || 'Nearby',
-    coord: hidden ? CHARLOTTE_CENTER : { latitude: r.area_lat!, longitude: r.area_lng! },
+    coord: hidden ? { latitude: 0, longitude: 0 } : // placeholder only; areaHidden is checked wherever coord is shown
+     { latitude: r.area_lat!, longitude: r.area_lng! },
     areaHidden: hidden,
     meets: r.meet_mode === 'video' ? 'video' : r.meet_mode === 'inperson' ? 'public' : 'both',
     hook: r.org ? `are at ${r.org}` : `are in ${fieldWord}`,
@@ -220,8 +221,8 @@ export async function loadMyDraft(userId: string): Promise<MyDraft | null> {
 }
 
 export async function fetchNearby(center: LatLng, radiusMi: number): Promise<Person[]> {
-  // The database clamps the radius to 25 miles and rate limits this call.
-  const { data, error } = await db().rpc('nearby_profiles', { lat: center.latitude, lng: center.longitude, radius_mi: Math.min(radiusMi, 25) });
+  // The database filters by distance (nearest first), clamps the radius to 100 miles, pages at 150 and rate limits this call.
+  const { data, error } = await db().rpc('nearby_profiles', { lat: center.latitude, lng: center.longitude, radius_mi: Math.min(radiusMi, 100), max_rows: 150, skip: 0 });
   if (error) throw error;
   return withPhotos(await withExperience(((data ?? []) as ProfileRow[]).map(rowToPerson)));
 }
@@ -322,6 +323,8 @@ async function withExperience(people: Person[]): Promise<Person[]> {
 // ---------------------------------------------------------------------------
 
 const signedPhotos = new Map<string, Signed>();
+/** Signed photo links belong to the account that asked for them: drop them on sign-out or account switch. */
+export const clearPhotoCache = () => signedPhotos.clear();
 
 /**
  * Adds signed photo URLs. Storage signs only objects the caller may read (the owner's profile audience), and a missing

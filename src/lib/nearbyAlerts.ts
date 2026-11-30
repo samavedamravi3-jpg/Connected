@@ -105,7 +105,7 @@ export async function notifyRec(r: NearbyRec): Promise<boolean> {
 export function eventsStartingSoon(me: LatLng, events: CommunityEvent[], myField: FieldId | null | undefined, now: number, mi = EVENT_RADIUS_MI) {
   if (!myField) return [];
   return events.filter(
-    (e) => !e.isDemo && !e.online && e.field === myField && e.start >= now - 15 * 60_000 && e.start <= now + EVENT_SOON_MS && e.end > now && distanceMi(me, e.coord) <= mi,
+    (e) => !e.isDemo && !e.online && e.coordKnown !== false && e.field === myField && e.start >= now - 15 * 60_000 && e.start <= now + EVENT_SOON_MS && e.end > now && distanceMi(me, e.coord) <= mi,
   );
 }
 

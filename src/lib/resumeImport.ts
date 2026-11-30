@@ -8,6 +8,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import type { Experience } from '@/data/types';
 import { cleanExperience } from './experience';
+import { aiHeaders } from './aiAuth';
 
 const MAX_BYTES = 5_000_000;
 const TIMEOUT_MS = 45_000;
@@ -17,7 +18,7 @@ export type ResumeResult =
   | { status: 'cancelled' }
   | { status: 'unavailable'; message: string };
 
-const proxyBase = () => assistantUrl()?.replace(/\/assistant\/?$/, '').replace(/\/$/, '');
+const proxyBase = () => assistantUrl()?.replace(/\/$/, '');
 
 /** True when the Claude proxy is configured, so the import button can explain the fallback up front. */
 export const resumeImportConfigured = () => !!proxyBase();
@@ -36,13 +37,15 @@ export async function importResumePdf(): Promise<ResumeResult> {
   const asset = picked.assets[0];
   if (asset.size != null && asset.size > MAX_BYTES) return { status: 'unavailable', message: 'That PDF is over 5 MB. Try a smaller file, or add your experience by hand.' };
 
+  const headers = await aiHeaders();
+  if (!headers) return { status: 'unavailable', message: 'Sign in to import a resume. You can add your experience by hand instead.' };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     const pdfBase64 = await new File(asset.uri).base64();
     const res = await fetch(`${base}/resume`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-app-token': process.env.EXPO_PUBLIC_ASSISTANT_TOKEN ?? '' },
+      headers,
       body: JSON.stringify({ pdfBase64 }),
       signal: ctrl.signal,
     });

@@ -96,9 +96,9 @@ export function ChipGroup<T extends string>({ options, selected, onToggle }: { o
   );
 }
 
-export function Segmented<T extends string | number>({ options, value, onChange, label }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string | number>({ options, value, onChange, label, wrap = false }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label: string; wrap?: boolean }) {
   return (
-    <View style={styles.seg} accessibilityRole="radiogroup" accessibilityLabel={label}>
+    <View style={[styles.seg, wrap && styles.segWrap]} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {options.map((o, i) => {
         const on = o.id === value;
         return (
@@ -107,9 +107,9 @@ export function Segmented<T extends string | number>({ options, value, onChange,
             accessibilityRole="radio"
             accessibilityState={{ selected: on }}
             onPress={() => onChange(o.id)}
-            style={({ pressed }) => [styles.segBtn, pressed && !on && { opacity: 0.6 }, on && styles.segOn]}
+            style={({ pressed }) => [styles.segBtn, wrap && styles.segBtnWrap, pressed && !on && { opacity: 0.6 }, on && styles.segOn]}
           >
-            <Text style={[styles.segText, on && { color: C.ink, fontWeight: '600' }]} numberOfLines={1}>{o.label}</Text>
+            <Text style={[styles.segText, wrap && styles.segTextWrap, on && { color: C.ink, fontWeight: '600' }]} numberOfLines={wrap ? undefined : 1}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -235,9 +235,12 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 14, color: C.ink2, fontWeight: '500' },
   chipTextOn: { color: C.white, fontWeight: '600' },
   seg: { flexDirection: 'row', backgroundColor: C.bg2, borderRadius: R.md, padding: 3 },
+  segWrap: { flexWrap: 'wrap', gap: 3 },
   segBtn: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, borderRadius: R.md - 2 },
+  segBtnWrap: { flex: 0, flexBasis: '45%', flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 44, paddingVertical: S.sm },
   segOn: { backgroundColor: C.surface, shadowColor: C.ink, shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   segText: { fontSize: 14, color: C.ink2 },
+  segTextWrap: { alignSelf: 'stretch', textAlign: 'center' },
   choice: { flexDirection: 'row', gap: S.md, alignItems: 'center', padding: S.lg, borderRadius: R.md, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface },
   choiceOn: { borderColor: C.accent, backgroundColor: C.accentSoft },
   mark: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: C.ink3, alignItems: 'center', justifyContent: 'center' },

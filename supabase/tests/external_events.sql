@@ -6,7 +6,7 @@ insert into public.external_events (source, source_id, source_url, title, starts
   ('uncc_localist', 'live1', 'https://campusevents.charlotte.edu/event/a', 'Upcoming', now() + interval '1 day', now() + interval '2 days', 'live'),
   ('uncc_localist', 'past1', 'https://campusevents.charlotte.edu/event/b', 'Past', now() - interval '3 days', now() - interval '2 days', 'live'),
   ('uncc_localist', 'canc1', 'https://campusevents.charlotte.edu/event/c', 'Cancelled', now() + interval '1 day', now() + interval '2 days', 'cancelled');
-insert into public.event_sources (source, last_success_at, last_error) values ('uncc_localist', now(), 'secret detail');
+insert into public.event_sources (source, last_success_at, last_error) values ('uncc_localist', now(), 'secret detail') on conflict (source) do update set last_success_at = excluded.last_success_at, last_error = excluded.last_error;
 
 do $$
 declare n int;
@@ -23,7 +23,7 @@ begin
   begin delete from public.external_events; raise exception 'events: member delete allowed'; exception when insufficient_privilege then null; end;
 
   -- source status exposes freshness only, never the error text
-  select count(*) into n from public.event_sources; if n <> 1 then raise exception 'events: member cannot read source freshness'; end if;
+  select count(*) into n from public.event_sources where source = 'uncc_localist'; if n <> 1 then raise exception 'events: member cannot read source freshness'; end if;
   begin perform last_error from public.event_sources; raise exception 'events: member can read last_error'; exception when insufficient_privilege then null; end;
 
   -- signed out sees nothing and cannot even select

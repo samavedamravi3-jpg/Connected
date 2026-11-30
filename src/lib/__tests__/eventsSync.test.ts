@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { UNCC_ORIGIN } from '../../../supabase/functions/_shared/eventsCore';
+import { LOCALIST_SOURCES, UNCC_ORIGIN } from '../../../supabase/functions/_shared/eventsCore';
 import { runSync, type SyncDb } from '../../../supabase/functions/_shared/eventsSync';
 
 const NOW = new Date('2026-11-29T12:00:00-05:00');
@@ -22,7 +22,7 @@ function fakeDb(failAt: string[] = []) {
 
 test('success needs every write to succeed and records last_success_at', async () => {
   const { db, calls, src } = fakeDb();
-  const r = await runSync(db, feed, opts);
+  const r = await runSync(db, LOCALIST_SOURCES[0], feed, opts);
   assert.deepEqual(r, { status: 200, body: { ok: true, events: 2 } });
   assert.deepEqual(calls, ['upsert', 'cancel', 'prune', 'source']);
   assert.equal(src[0].last_error, null);
@@ -31,7 +31,7 @@ test('success needs every write to succeed and records last_success_at', async (
 
 test('a failed cancellation is not success: error recorded, success time untouched, prune skipped', async () => {
   const { db, calls, src } = fakeDb(['cancel']);
-  const r = await runSync(db, feed, opts);
+  const r = await runSync(db, LOCALIST_SOURCES[0], feed, opts);
   assert.equal(r.status, 502);
   assert.equal(r.body.ok, false);
   assert.equal(r.body.error, 'cancel_failed');
@@ -43,7 +43,7 @@ test('a failed cancellation is not success: error recorded, success time untouch
 
 test('a failed prune is not success', async () => {
   const { db, src } = fakeDb(['prune']);
-  const r = await runSync(db, feed, opts);
+  const r = await runSync(db, LOCALIST_SOURCES[0], feed, opts);
   assert.equal(r.body.ok, false);
   assert.equal(r.body.error, 'prune_failed');
   assert.ok(!('last_success_at' in src[0]));
@@ -51,7 +51,7 @@ test('a failed prune is not success', async () => {
 
 test('a failed upsert reports db_error and skips cancellation and pruning', async () => {
   const { db, calls } = fakeDb(['upsert']);
-  const r = await runSync(db, feed, opts);
+  const r = await runSync(db, LOCALIST_SOURCES[0], feed, opts);
   assert.equal(r.body.error, 'db_error');
   assert.equal(r.body.partial, false);
   assert.deepEqual(calls, ['upsert', 'source']);
@@ -59,7 +59,7 @@ test('a failed upsert reports db_error and skips cancellation and pruning', asyn
 
 test('a failed final status write is reported, not hidden', async () => {
   const { db } = fakeDb(['source1']);
-  const r = await runSync(db, feed, opts);
+  const r = await runSync(db, LOCALIST_SOURCES[0], feed, opts);
   assert.equal(r.status, 500);
   assert.equal(r.body.ok, false);
   assert.equal(r.body.error, 'status_write_failed');
@@ -67,7 +67,7 @@ test('a failed final status write is reported, not hidden', async () => {
 
 test('a failed source fetch writes no events, and says if even the error could not be recorded', async () => {
   const { db, calls } = fakeDb(['source1']);
-  const r = await runSync(db, async () => ({ nope: true }), opts);
+  const r = await runSync(db, LOCALIST_SOURCES[0], async () => ({ nope: true }), opts);
   assert.equal(r.body.error, 'source_unavailable');
   assert.equal(r.body.partial, false);
   assert.equal(r.body.status_recorded, false);
@@ -76,7 +76,7 @@ test('a failed source fetch writes no events, and says if even the error could n
 
 test('an endless feed is source_incomplete, never a success', async () => {
   const { db, calls } = fakeDb();
-  const r = await runSync(db, async () => ({ events: [ev(1)], page: { next_page: 2 } }), opts);
+  const r = await runSync(db, LOCALIST_SOURCES[0], async () => ({ events: [ev(1)], page: { next_page: 2 } }), opts);
   assert.equal(r.body.error, 'source_incomplete');
   assert.ok(!calls.includes('upsert'));
 });
