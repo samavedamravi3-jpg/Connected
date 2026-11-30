@@ -10,6 +10,7 @@
  *   - Chat, connection notes, experience: rules are authoritative; the AI check below is a best-effort extra in the app.
  * Nothing here is evasion-proof.
  */
+import { aiHeaders } from './aiAuth';
 import { assistantUrl } from './assistantUrl';
 import { checkText, PROFILE_TEXT, profileRuleErrors, type FieldError, type FieldKind, type Reason, type RuleResult } from '../../supabase/functions/_shared/moderationRules';
 import type { Experience } from '@/data/types';
@@ -105,12 +106,14 @@ export async function aiModerate(text: string): Promise<ModerationResult & { ski
   const base = assistantUrl();
   if (!base) return { ok: true, skipped: true };
   if (!text.trim()) return { ok: true };
+  const headers = await aiHeaders();
+  if (!headers) return { ok: false, reason: 'ai_unavailable' }; // not signed in: the proxy only serves signed-in users
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 6_000);
   try {
     const res = await fetch(base.replace(/\/assistant\/?$/, '') + '/moderate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-app-token': process.env.EXPO_PUBLIC_ASSISTANT_TOKEN ?? '' },
+      headers,
       body: JSON.stringify({ text: text.slice(0, 2000) }),
       signal: ctrl.signal,
     });

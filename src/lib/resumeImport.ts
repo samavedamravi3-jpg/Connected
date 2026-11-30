@@ -3,6 +3,7 @@
  * Nothing is saved here. The caller shows the drafts for review first. If the proxy isn't configured or
  * fails, the result says so and the caller falls back to manual entry.
  */
+import { aiHeaders } from './aiAuth';
 import { assistantUrl } from './assistantUrl';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -36,13 +37,15 @@ export async function importResumePdf(): Promise<ResumeResult> {
   const asset = picked.assets[0];
   if (asset.size != null && asset.size > MAX_BYTES) return { status: 'unavailable', message: 'That PDF is over 5 MB. Try a smaller file, or add your experience by hand.' };
 
+  const headers = await aiHeaders();
+  if (!headers) return { status: 'unavailable', message: 'Sign in to import a resume. You can add your experience by hand instead.' };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     const pdfBase64 = await new File(asset.uri).base64();
     const res = await fetch(`${base}/resume`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-app-token': process.env.EXPO_PUBLIC_ASSISTANT_TOKEN ?? '' },
+      headers,
       body: JSON.stringify({ pdfBase64 }),
       signal: ctrl.signal,
     });

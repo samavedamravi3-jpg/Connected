@@ -12,8 +12,10 @@
  *
  * Env:
  *   ANTHROPIC_API_KEY  required (or an `ant auth login` profile when running locally)
- *   APP_TOKEN          required shared token for the app routes (header x-app-token). Unset = those routes answer 503
- *                      (fail closed). It ships inside the app, so it is a speed bump, not a secret: the per-IP limit stays.
+ *   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY  required: app routes need a signed-in user (header Authorization: Bearer <Supabase
+ *                      session token>), verified with Supabase Auth. Unset = 503 (fail closed). No shared secret ships in the app.
+ *                      Per-user budgets: 30 requests / 10 min and 200 cost units / day (a resume costs 5). In memory: run one
+ *                      instance, or move the counters to a shared store before scaling out.
  *   TRUST_PROXY_HOPS   number of reverse proxies in front of this server that append to x-forwarded-for (default 0 =
  *                      none: the socket address is used and the header ignored). Set 1 behind one platform proxy.
  *   GROQ_API_KEY       optional; free moderation provider (console.groq.com/keys). GROQ_MODERATION_MODEL overrides the model
@@ -25,12 +27,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { extractText } from 'unpdf';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { clientIp, tokenOk } from './net.ts';
+import { makeLimiter, makeVerifier } from './auth.ts';
 import { AI_FIELDS, AI_SYSTEM, VERDICT_SCHEMA, aiUserMessage, parseVerdicts, type AiField, type Verdict } from '../../supabase/functions/_shared/moderationAi.ts';
 
 const MODEL = 'claude-opus-5-5';
 const MODERATION_MODEL = 'claude-haiku-5-5';
 const PORT = Number(process.env.PORT ?? 8787);
-const APP_TOKEN = process.env.APP_TOKEN ?? '';
+const verifyUser = makeVerifier(process.env.SUPABASE_URL ?? '', process.env.SUPABASE_PUBLISHABLE_KEY ?? '');
+const userLimit = makeLimiter([[30, 10 * 60_000], [200, 24 * 3_600_000]]);
 const TRUST_PROXY_HOPS = Math.max(0, Math.floor(Number(process.env.TRUST_PROXY_HOPS ?? 0)) || 0);
 const client = new Anthropic();
 
@@ -268,12 +272,14 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, model: MODEL });
   if (req.method !== 'POST' || (req.url !== '/assistant' && req.url !== '/moderate' && req.url !== '/resume')) return send(res, 404, { error: 'Not found' });
   const fromFn = req.url === '/moderate' && isServer(req);
-  if (!fromFn) {
-    if (!APP_TOKEN) return send(res, 503, { error: 'Assistant is not configured.' }); // fail closed without APP_TOKEN
-    if (!tokenOk(req.headers['x-app-token'], APP_TOKEN)) return send(res, 401, { error: 'Unauthorized' });
-  }
   const ip = clientIp(req.headers['x-forwarded-for'], req.socket.remoteAddress, TRUST_PROXY_HOPS);
-  if (!fromFn && limited(ip)) return send(res, 429, { error: 'Too many requests. Try again in a few minutes.' });
+  if (!fromFn) {
+    if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) return send(res, 503, { error: 'Assistant is not configured.' }); // fail closed
+    if (limited(ip)) return send(res, 429, { error: 'Too many requests. Try again in a few minutes.' }); // also bounds failed sign-in checks
+    const uid = await verifyUser(req.headers.authorization);
+    if (!uid) return send(res, 401, { error: 'Sign in to use this.' });
+    if (!userLimit(uid, req.url === '/resume' ? 5 : 1)) return send(res, 429, { error: 'You’ve reached the AI limit for now. Try again later.' });
+  }
 
   if (req.url === '/resume') {
     try {
@@ -347,7 +353,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Connected assistant proxy on http://localhost:${PORT} (model ${MODEL})`);
-  if (!APP_TOKEN) console.warn('No APP_TOKEN set: /assistant, /resume and the app\'s /moderate check answer 503 until it is.');
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) console.warn('SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY not set: /assistant, /resume and the app\'s /moderate check answer 503 until they are.');
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
     console.warn('No ANTHROPIC_API_KEY set. Requests will fail unless an `ant auth login` profile is available.');
   }

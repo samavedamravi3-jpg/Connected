@@ -7,6 +7,7 @@
  *   Claude through that proxy (which keeps the API key off the phone). If it fails, we fall back
  *   to the built-in engine.
  */
+import { aiHeaders } from './aiAuth';
 import { aiAllowed } from './aiConsent';
 import { assistantUrl } from './assistantUrl';
 import { CHALLENGES, LANGUAGES, TRAITS, fieldLabel, foodLabel } from '@/data/options';
@@ -272,12 +273,14 @@ export function contextForClaude(ctx: AssistantContext): string {
 export async function claudeReply(history: AssistantMsg[], ctx: AssistantContext): Promise<AssistantMsg | null> {
   const url = assistantUrl();
   if (!url || !aiAllowed()) return null; // nothing leaves the phone until the user allows AI in Privacy & data
+  const headers = await aiHeaders();
+  if (!headers) return null;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 45_000);
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-app-token': process.env.EXPO_PUBLIC_ASSISTANT_TOKEN ?? '' },
+      headers,
       body: JSON.stringify({
         messages: history.slice(-12).map((m) => ({ role: m.role, content: m.text })),
         context: contextForClaude(ctx),

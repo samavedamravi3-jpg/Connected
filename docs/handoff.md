@@ -23,7 +23,7 @@
 - Client: own row via `my_profile()`, explicit public column list for other people (an old build's `select *` fails closed after the migration).
 
 ### Apply order (all four migrations; owner, nothing applied yet)
-1. Assistant server (assistant, resume import, chat `/moderate` only): deploy `server/` with `APP_TOKEN`, `GROQ_API_KEY` or `ANTHROPIC_API_KEY`, and `TRUST_PROXY_HOPS` (1 behind a platform proxy). profile-write does not use it or `MODERATION_SERVER_TOKEN`.
+1. Assistant server (assistant, resume import, chat `/moderate` only): deploy `server/` with `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY` (callers must be signed-in users; no shared token), `GROQ_API_KEY` or `ANTHROPIC_API_KEY`, and `TRUST_PROXY_HOPS` (1 behind a platform proxy). profile-write does not use it or `MODERATION_SERVER_TOKEN`.
 2. Function secrets (Supabase Edge Function Secrets): `GROQ_API_KEY`, optional `GROQ_MODERATION_MODEL`. `MODERATION_URL` / `MODERATION_TOKEN` are no longer used.
 3. `supabase/migrations/20261116174554_mandatory_id_gate.sql`
 4. `supabase/migrations/20261116174714_moderation_write_path.sql`
