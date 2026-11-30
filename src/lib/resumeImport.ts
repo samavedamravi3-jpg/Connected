@@ -3,12 +3,12 @@
  * Nothing is saved here. The caller shows the drafts for review first. If the proxy isn't configured or
  * fails, the result says so and the caller falls back to manual entry.
  */
-import { aiHeaders } from './aiAuth';
 import { assistantUrl } from './assistantUrl';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import type { Experience } from '@/data/types';
 import { cleanExperience } from './experience';
+import { aiHeaders } from './aiAuth';
 
 const MAX_BYTES = 5_000_000;
 const TIMEOUT_MS = 45_000;

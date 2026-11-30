@@ -239,7 +239,7 @@ export default function Events() {
                 : view === 'savedEmpty'
                   ? 'Tap the bookmark on any event to keep it here.'
                   : view === 'noLive'
-                    ? `No listed events within ${POOL_MI} mi of ${areaLabel}. Listings come from official public calendars, so far UNC Charlotte, Stanford, University of Oregon, UT Austin, Florida State and UC San Diego; more regions are planned, not live. Pull down to retry, or tell us a calendar to add.`
+                    ? `No listed events within ${POOL_MI} mi of ${areaLabel}. You can search anywhere in the US, but listings come from a limited set of official public calendars, so many areas have none yet. Pull down to retry, or tell us a calendar to add.`
                     : 'Try a wider distance or another date.'}
           </Text>
           {view === 'noLive' ? (

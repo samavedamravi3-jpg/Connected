@@ -1654,10 +1654,12 @@ revoke all on function public.nearby_profiles(double precision, double precision
 grant execute on function public.nearby_profiles(double precision, double precision, double precision, integer, integer) to authenticated;
 
 alter table public.event_sources add column if not exists label text;
+-- Ingested and listed only while enabled. A new calendar stays off until its terms of use have been reviewed (docs/nationwide.md).
+alter table public.event_sources add column if not exists enabled boolean not null default false;
 alter table public.event_sources add column if not exists home_lat double precision check (home_lat between -90 and 90);
 alter table public.event_sources add column if not exists home_lon double precision check (home_lon between -180 and 180);
 alter table public.event_sources add column if not exists home_radius_mi double precision check (home_radius_mi between 1 and 100);
-grant select (source, last_success_at, label, home_lat, home_lon, home_radius_mi) on table public.event_sources to authenticated;
+grant select (source, last_success_at, label, home_lat, home_lon, home_radius_mi, enabled) on table public.event_sources to authenticated;
 
 insert into public.event_sources (source, label, home_lat, home_lon, home_radius_mi) values
   ('uncc_localist',  'UNC Charlotte Events Calendar',   35.3071, -80.7352, 30),
@@ -1667,6 +1669,8 @@ insert into public.event_sources (source, label, home_lat, home_lon, home_radius
   ('fsu_localist',      'Florida State University Events', 30.4419, -84.2985, 30),
   ('ucsd_localist',     'UC San Diego Events',          32.8801, -117.2340, 30)
 on conflict (source) do update set label = excluded.label, home_lat = excluded.home_lat, home_lon = excluded.home_lon, home_radius_mi = excluded.home_radius_mi;
+-- Only the calendar already in production (UNC Charlotte) is on; the others are seeded off.
+update public.event_sources set enabled = true where source = 'uncc_localist';
 
 create or replace function public.events_rate() returns void language plpgsql volatile security definer set search_path = '' as $$
 begin perform public.rate_check('events', 120, 300, interval '1 hour'); end; $$;
@@ -1700,6 +1704,7 @@ begin
   from public.external_events e
   left join public.event_sources s on s.source = e.source
   where e.ends_at > now()
+    and (s.source is null or s.enabled)
     and (
       (e.lat is not null and e.lon is not null and extensions.st_dwithin(
         extensions.st_setsrid(extensions.st_makepoint(e.lon, e.lat), 4326)::extensions.geography,

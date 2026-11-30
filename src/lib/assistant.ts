@@ -7,13 +7,13 @@
  *   Claude through that proxy (which keeps the API key off the phone). If it fails, we fall back
  *   to the built-in engine.
  */
-import { aiHeaders } from './aiAuth';
 import { aiAllowed } from './aiConsent';
 import { assistantUrl } from './assistantUrl';
 import { CHALLENGES, LANGUAGES, TRAITS, fieldLabel, foodLabel } from '@/data/options';
 import type { ChallengeId, ConnectionRequest, FieldId, Person, Prefs, Profile, TraitId } from '@/data/types';
 import { effectiveSkills } from './experience';
 import { conversationStarter, firstName, fullName, matchPoints, matchScore, matchStrength } from './match';
+import { aiHeaders } from './aiAuth';
 
 export type AssistantAction = { label: string; href: '/search' | '/open-door' | '/(tabs)/events' | '/(tabs)/inbox' | '/(tabs)/profile' | '/privacy' | '/onboarding' | '/person/[id]'; params?: Record<string, string> };
 export type AssistantMsg = {

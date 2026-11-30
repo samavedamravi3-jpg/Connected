@@ -26,7 +26,10 @@ Deno.serve(async (req) => {
   // One source failing never stops the others; each records its own status row.
   const results: Record<string, object> = {};
   let worst = 200;
-  for (const src of LOCALIST_SOURCES) {
+  // Only calendars switched on in event_sources (terms reviewed) are fetched. Unreadable list = fetch nothing.
+  const { data: on } = await client.from('event_sources').select('source').eq('enabled', true);
+  const enabled = new Set((on ?? []).map((r: { source: string }) => r.source));
+  for (const src of LOCALIST_SOURCES.filter((s) => enabled.has(s.id))) {
     const fetchPage = async (page: number) => {
       const res = await fetch(`${src.origin}/api/2/events?days=${DAYS}&pp=100&page=${page}`, { headers: { 'User-Agent': UA } });
       return res.ok ? await res.json() : null;

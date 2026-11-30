@@ -4,16 +4,15 @@
  *  - Devpost (public hackathon listing): hackathons in the Charlotte area plus open online ones.
  * Results are cached for 10 minutes. If both sources fail, the Events tab offers demo events instead.
  */
-import type { LatLng } from '@/data/types';
+import type { CommunityEvent, EventCategory, FieldId, LatLng } from '@/data/types';
 import { distanceMi } from './geo';
-
-// The unofficial Meetup/Devpost demo sources below are tuned for Charlotte only; they never run for anywhere else.
-const CHARLOTTE_CENTER = { latitude: 35.2271, longitude: -80.8431 };
-import type { CommunityEvent, EventCategory, FieldId } from '@/data/types';
 import { meetupPhotoUrl } from './eventImage';
 import { FIELD_QUERIES, classifyField } from './fieldClassifier';
 import { fetchExternalEvents } from './externalEvents';
 import { DEMO_ALLOWED } from './appConfig';
+
+// The unofficial Meetup/Devpost demo sources below are tuned for Charlotte only; they never run for anywhere else.
+const CHARLOTTE_CENTER = { latitude: 35.2271, longitude: -80.8431 };
 
 /**
  * Meetup's and Devpost's public endpoints answer without a key, but neither has granted Connected API access and their

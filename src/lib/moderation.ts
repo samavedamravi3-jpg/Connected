@@ -10,12 +10,12 @@
  *   - Chat, connection notes, experience: rules are authoritative; the AI check below is a best-effort extra in the app.
  * Nothing here is evasion-proof.
  */
-import { aiHeaders } from './aiAuth';
 import { assistantUrl } from './assistantUrl';
 import { checkText, PROFILE_TEXT, profileRuleErrors, type FieldError, type FieldKind, type Reason, type RuleResult } from '../../supabase/functions/_shared/moderationRules';
 import type { Experience } from '@/data/types';
 
 export { checkText, normalize, normalizeRaw, profileRuleErrors, PROFILE_TEXT, type FieldError, type FieldKind } from '../../supabase/functions/_shared/moderationRules';
+import { aiHeaders } from './aiAuth';
 
 export type ModerationResult = RuleResult | { ok: false; reason: 'ai' | 'ai_unavailable' };
 

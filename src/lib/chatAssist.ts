@@ -6,11 +6,11 @@
  *   Only the other person's public profile, your preferences and the last few messages of this chat are sent.
  * - Built-in fallback: templates from both profiles, no network.
  */
-import { aiHeaders } from './aiAuth';
 import { AREAS, availabilityLabel } from '@/data/options';
 import type { Message, Person, Prefs, Profile } from '@/data/types';
 import { aiAllowed } from './aiConsent';
 import { firstName, fullName, sharedInterests } from './match';
+import { aiHeaders } from './aiAuth';
 
 export type AssistKind = 'reply' | 'plan' | 'question' | 'polish';
 export const ASSIST_KINDS: { id: AssistKind; label: string }[] = [

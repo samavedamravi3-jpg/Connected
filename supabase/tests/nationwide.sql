@@ -56,6 +56,11 @@ begin
   -- Events: Charlotte sees Charlotte listings (venue known, no venue, online); San Diego listing is not "nearby"
   select string_agg(title, ',' order by title) into names from public.nearby_external_events(35.23, -80.84, 25);
   if names is distinct from 'Charlotte no venue,Charlotte online,Charlotte venue known' then raise exception 'nationwide: Charlotte events got %', names; end if;
+  -- UC San Diego is seeded OFF (terms not reviewed): its listing stays hidden until a source is switched on
+  select count(*) into n from public.event_sources where enabled; if n <> 1 then raise exception 'nationwide: % sources enabled by default (want only uncc)', n; end if;
+  select count(*) into n from public.nearby_external_events(32.88, -117.23, 25); if n <> 0 then raise exception 'nationwide: disabled source listed % events', n; end if;
+  reset role; update public.event_sources set enabled = true where source = 'ucsd_localist';
+  perform set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000101', true); set local role authenticated;
   -- San Diego sees only its own; Anchorage sees none
   select string_agg(title, ',') into names from public.nearby_external_events(32.88, -117.23, 25);
   if names is distinct from 'San Diego venue known' then raise exception 'nationwide: San Diego events got %', names; end if;

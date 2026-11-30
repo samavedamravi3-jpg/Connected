@@ -9,14 +9,15 @@ Connected is for the whole United States. Nothing assumes a city.
 - People: `nearby_profiles(lat, lng, radius_mi, max_rows, skip)` filters with PostGIS `ST_DWithin` (index `profiles_area_geog_idx`), nearest first, max 150 per page, radius capped at 100 mi, rate limited. Hidden-location and non-discoverable members are never returned.
 - Events: `nearby_external_events(p_lat, p_lng, radius_mi, max_rows, skip)`. A listing with coordinates must be within the radius. A listing with no coordinates (or online) shows only inside its source's home area (`event_sources.home_*`). Unplaced listings get no map pin, no distance and no directions.
 
-## Event sources (live) and regions
-Public Localist JSON calendars, crawled politely (1 s between pages) by `events-sync`, each with its own status row so one failing source never blocks the others:
-UNC Charlotte (NC), Stanford (CA), University of Oregon (OR), UT Austin (TX), Florida State (FL), UC San Diego (CA).
-Everywhere else: no listings yet. The app says so and offers "Suggest a calendar" (mailto). Planned coverage is not presented as live.
-Before relying on a campus calendar commercially, confirm its terms (robots.txt allows the API for the ones above; terms not individually reviewed).
+## Event sources and coverage
+Location support is nationwide. Event **coverage is not**: listings exist only for calendars that are switched on, and that is a small set.
+Public Localist JSON calendars are crawled politely (1 s between pages) by `events-sync`, each with its own status row so one failing source never blocks the others.
+- **On in production:** UNC Charlotte (already live before this branch).
+- **Seeded OFF (`event_sources.enabled = false`), not ingested, not listed:** Stanford, University of Oregon, UT Austin, Florida State, UC San Diego. robots.txt (checked 2026-11-29) allows the API with `Crawl-Delay: 1` on all of them, but each campus's terms of use have **not** been reviewed. Turn one on only after that review: `update public.event_sources set enabled = true where source = '<id>';` (the next scheduled sync starts it).
+- Everywhere else: no listings. The app says so and offers "Suggest a calendar" (mailto). Planned coverage is never presented as live.
 
 ## Add a source
-Add an entry to `LOCALIST_SOURCES` (`supabase/functions/_shared/eventsCore.ts`: id, origin, IANA timezone, label), add a matching `event_sources` row (label, home lat/lon/radius) in a migration, redeploy `events-sync`.
+Add an entry to `LOCALIST_SOURCES` (`supabase/functions/_shared/eventsCore.ts`: id, origin, IANA timezone, label), add a matching `event_sources` row (label, home lat/lon/radius; `enabled` defaults to false) in a migration, redeploy `events-sync`, then review the calendar's terms before enabling it.
 
 ## Not nationwide yet
 - Nearby posts board is a local-only prototype (sample Charlotte neighborhoods). It is hidden outside demo builds until it has a backend.
