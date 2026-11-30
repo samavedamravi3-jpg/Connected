@@ -22,3 +22,6 @@ Add an entry to `LOCALIST_SOURCES` (`supabase/functions/_shared/eventsCore.ts`: 
 ## Not nationwide yet
 - Nearby posts board is a local-only prototype (sample Charlotte neighborhoods). It is hidden outside demo builds until it has a backend.
 - Meetup/Devpost demo sources are Charlotte-only and run only in demo builds near Charlotte.
+
+## Hidden accounts: recommended wording (permissions unchanged)
+Show only to the hidden member themselves, on Profile: "Your profile isn't visible to other members right now. We hide accounts that haven't finished verification or that are under review. Finish ID verification or contact connectedks@gmail.com if you think this is a mistake." Don't say which, don't mention reports or who made them.
