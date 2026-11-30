@@ -1,4 +1,4 @@
--- Nationwide discovery checks (20261130000000_nationwide_discovery). Throwaway database only.
+-- Nationwide discovery checks (20261130141745_nationwide_discovery). Throwaway database only.
 begin;
 insert into auth.users (id, aud, role, email, created_at, updated_at)
 select ('00000000-0000-4000-8000-0000000001' || lpad(i::text, 2, '0'))::uuid, 'authenticated', 'authenticated', 'nw' || i || '@example.invalid', now() - interval '3 days', now()

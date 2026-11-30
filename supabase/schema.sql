@@ -1601,7 +1601,7 @@ end $$;
 revoke all on function public.events_sync_authorized(text), public.run_events_sync() from public, anon, authenticated;
 grant execute on function public.events_sync_authorized(text), public.run_events_sync() to service_role;
 
--- ===== nationwide discovery (migration 20261130000000_nationwide_discovery; supersedes the earlier nearby_profiles above) =====
+-- ===== nationwide discovery (migration 20261130141745_nationwide_discovery; supersedes the earlier nearby_profiles above) =====
 
 drop function if exists public.nearby_profiles(double precision, double precision, double precision);
 drop function if exists public.nearby_profiles(double precision, double precision, double precision, integer, integer); -- re-runnable
