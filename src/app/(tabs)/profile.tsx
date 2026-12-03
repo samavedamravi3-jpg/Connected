@@ -211,7 +211,7 @@ export default function ProfileTab() {
       </Section>
 
       {!app.session ? (
-        <Note icon="flask-outline">{app.backendEnabled ? 'Guest mode: this profile lives on this phone and you only see demo people. Create an account under Account above to meet real members.' : 'Demo mode: this profile lives on this phone.'}</Note>
+        <Note icon="flask-outline">{app.backendEnabled ? 'Guest mode: this profile lives on this phone and nobody can see it. Create an account under Account above to meet real members.' : 'Offline mode: this profile lives on this phone.'}</Note>
       ) : null}
 
       <ResumeExperienceCard />
@@ -366,7 +366,7 @@ export default function ProfileTab() {
       </Section>
 
       <Button
-        label="Start the demo over"
+        label="Start over on this phone"
         variant="danger"
         onPress={() =>
           Alert.alert('Start over?', 'This clears your preferences, profile, requests and Open Doors on this phone.', [

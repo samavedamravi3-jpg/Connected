@@ -16,7 +16,7 @@ const NEXT: Record<Exclude<IdStatus, 'verified'>, { text: string; button: string
 
 /**
  * Locked state for real-member areas (real people, search, requests, chats, events) until you're a real member
- * (live ID check). The database enforces the same rule; this explains it and gives the next step. Demo content still works.
+ * (live ID check). The database enforces the same rule; this explains it and gives the next step.
  */
 export function MemberLock({ what, style }: { what: string; style?: StyleProp<ViewStyle> }) {
   const app = useApp();

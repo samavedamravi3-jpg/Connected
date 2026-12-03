@@ -67,7 +67,7 @@ const ask = (title: string, body: string, yes: string) =>
  */
 export async function turnOnNearbyAlerts(radiusMi: number): Promise<NotifState> {
   let state = await notificationState();
-  const what = `When a Connected member in your field is within about ${radiusMi} mi and you share an interest, skill or mentoring goal, you'll see a card on the map${state === 'granted' ? ' and a notification' : ''}. Only while the app is open on the map with live location on.`;
+  const what = `When a Connected member in your field is within about ${radiusMi} mi and you share an interest, skill or mentoring goal, you'll see a card on the map${state === 'granted' ? ' and a notification' : ''}. Only while the app is open on the map with live location on, and only if they checked in nearby in the last 30 minutes. At most ${POLICY_DEFAULTS.dailyCap} a day, ${POLICY_DEFAULTS.minGapMin} minutes apart. Nothing arrives when Connected is closed: there are no push notifications yet.`;
   if (state === 'undetermined') {
     if (await ask('Nearby recommendations', `${what}\n\nAllow notifications so you also get a banner? Nothing is ever sent to the other person automatically.`, 'Continue')) state = await requestNotifications();
   }

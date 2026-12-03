@@ -102,7 +102,8 @@ export default function PersonScreen() {
   const useSpot = (s: MeetSpot) => {
     const line = `Would you be up for meeting at ${s.name}${s.area ? ` in ${s.area}` : ''}?`;
     if (req?.status === 'accepted') {
-      router.push({ pathname: '/chat/[id]', params: { id: req.id, draft: line } });
+      // replace, not push: a chat pushed from this sheet stays inside it, where the keyboard covers the message box.
+      router.replace({ pathname: '/chat/[id]', params: { id: req.id, draft: line } });
       return;
     }
     setMsg((m) => `${m.trim()} ${line}`.slice(0, 500));
@@ -244,7 +245,7 @@ export default function PersonScreen() {
                 demo={!req.remote}
                 onCancel={() => app.cancelRequest(req.id).catch((e) => Alert.alert('Couldn’t cancel', e instanceof Error ? e.message : 'Try again.'))}
                 onSim={(st) => app.simulateReply(req.id, st)}
-                onOpenChat={() => router.push({ pathname: '/chat/[id]', params: { id: req.id } })}
+                onOpenChat={() => router.replace({ pathname: '/chat/[id]', params: { id: req.id } })}
               />
             )}
           </Card>
@@ -370,7 +371,7 @@ export default function PersonScreen() {
       {!isBlocked ? (
         <View style={[styles.bar, { paddingBottom: insets.bottom + S.sm }]}>
           {req?.status === 'accepted' ? (
-            <Button label={`Message ${first}`} icon="chatbubble-outline" onPress={() => router.push({ pathname: '/chat/[id]', params: { id: req.id } })} style={{ flex: 1 }} />
+            <Button label={`Message ${first}`} icon="chatbubble-outline" onPress={() => router.replace({ pathname: '/chat/[id]', params: { id: req.id } })} style={{ flex: 1 }} />
           ) : incoming ? (
             <Button label={`Reply to ${first}`} icon="mail-unread-outline" onPress={() => scroll.current?.scrollTo({ y: 0, animated: true })} style={{ flex: 1 }} />
           ) : req?.status === 'requested' ? (

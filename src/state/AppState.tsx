@@ -115,6 +115,8 @@ type Ctx = Omit<AppData, 'requests' | 'messages'> & {
   refreshVerification: () => Promise<void>;
   /** Your ID-check status from the server. `verified` = real member (live check); nothing else unlocks real people. */
   idStatus: IdStatus;
+  /** Moderation has hidden your account from other members. */
+  restricted: boolean;
   /** Re-reads your ID status. Resolves false when the server couldn't be reached (the last status is kept). */
   refreshId: () => Promise<boolean>;
   /** Real-member areas (real people, search, requests, chats, events) are locked: backend on and no live ID check. */
@@ -205,7 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const sessionRef = useRef<Session | null>(null);
   const [authReady, setAuthReady] = useState(!backendEnabled);
   const [verification, setVerification] = useState<Verification>(NOT_VERIFIED);
-  const [idRead, setIdRead] = useState<{ uid: string; status: IdStatus } | null>(null);
+  const [idRead, setIdRead] = useState<{ uid: string; status: IdStatus; hidden: boolean } | null>(null);
   const [remoteHiddenEvents, setRemoteHiddenEvents] = useState<string[]>([]);
   const sessionUserId = session?.userId;
   const idStatus: IdStatus = idRead && idRead.uid === sessionUserId ? idRead.status : 'unverified';
@@ -222,7 +224,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const row = await loadMyRow(sessionUserId);
       const status = await fetchIdStatus(sessionUserId, row?.id_verified === true);
       if (sessionRef.current?.userId !== sessionUserId) return false;
-      setIdRead({ uid: sessionUserId, status });
+      setIdRead({ uid: sessionUserId, status, hidden: row?.hidden === true });
       return true;
     } catch {
       // Offline or server error: keep the last status the server gave us rather than guessing.
@@ -301,7 +303,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setData((d) => ({
           ...d, ...saved, prefs: cleanPrefLists({ ...emptyPrefs, ...saved.prefs }), profile,
           // Production never carries demo state over from an older save or a development build.
-          ...(DEMO_ALLOWED ? {} : { showDemo: false, showDemoEvents: false, incoming: [] }),
+          // Without a demo build, local requests, chats and circle seats can only be old simulations.
+          ...(DEMO_ALLOWED ? {} : { showDemo: false, showDemoEvents: false, incoming: [], requests: [], messages: {}, joinedCircles: [] }),
         }));
       })
       .catch(() => {})
@@ -542,6 +545,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       verification,
       refreshVerification,
       idStatus,
+      restricted: !!idRead && idRead.uid === sessionUserId && idRead.hidden,
       refreshId,
       memberLocked: backendEnabled && idStatus !== 'verified',
       profileReady: profileSync.ready,
@@ -728,7 +732,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setData(fresh());
       },
     }),
-    [data, merged, hydrated, now, here, setHere, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, refreshId, serverConsent, refreshConsent, saveConsentToSession, applySession, sessionUserId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
+    [data, merged, hydrated, now, here, setHere, session, authReady, verification, refreshVerification, remoteHiddenEvents, idStatus, idRead, refreshId, serverConsent, refreshConsent, saveConsentToSession, applySession, sessionUserId, profileSync, sync, setPrefs, setProfile, markRead, resolve, loadRemote],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

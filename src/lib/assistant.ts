@@ -10,11 +10,12 @@ import { aiAllowed } from './aiConsent';
 import { assistantUrl } from './assistantUrl';
 import { CHALLENGES, LANGUAGES, TRAITS, fieldLabel, foodLabel } from '@/data/options';
 import type { ChallengeId, ConnectionRequest, FieldId, Person, Prefs, Profile, TraitId } from '@/data/types';
+import { noPeople, type Empty } from './discovery';
 import { effectiveSkills } from './experience';
 import { conversationStarter, firstName, fullName, matchPoints, matchScore, matchStrength } from './match';
 import { aiHeaders } from './aiAuth';
 
-export type AssistantAction = { label: string; href: '/search' | '/open-door' | '/(tabs)/events' | '/(tabs)/inbox' | '/(tabs)/profile' | '/privacy' | '/onboarding' | '/person/[id]'; params?: Record<string, string> };
+export type AssistantAction = { label: string; href: '/auth' | '/verify-id' | '/search' | '/open-door' | '/(tabs)/events' | '/(tabs)/inbox' | '/(tabs)/profile' | '/privacy' | '/onboarding' | '/person/[id]'; params?: Record<string, string> };
 export type AssistantMsg = {
   id: string;
   role: 'user' | 'assistant';
@@ -31,6 +32,8 @@ export type AssistantContext = {
   people: Person[];
   requests: ConnectionRequest[];
   blocked: string[];
+  /** What to say when there is nobody to recommend (loading, couldn't load, account not ready, nobody yet). */
+  none?: Empty;
 };
 
 export const STARTER_SUGGESTIONS = ['Who should I connect with?', 'Help me write a first message', 'Find a mentor in tech', 'How do Open Doors work?'];
@@ -119,7 +122,7 @@ function recommend(t: string, ctx: AssistantContext): { picks: Person[]; because
 
 function lineFor(p: Person, prefs: Prefs) {
   const pts = matchPoints(p, prefs).slice(0, 2).map((x) => x.text.charAt(0).toLowerCase() + x.text.slice(1));
-  return `• ${p.name}, ${p.role} (${p.areaName})${pts.length ? `: ${pts.join(', ')}` : ''}.`;
+  return `• ${p.name}${p.isDemo ? ' (demo profile, not a real member)' : ''}, ${p.role} (${p.areaName})${pts.length ? `: ${pts.join(', ')}` : ''}.`;
 }
 
 /** Built-in replies. Keep answers short and concrete; always offer a next step. */
@@ -185,7 +188,10 @@ export function builtInReply(input: string, ctx: AssistantContext): AssistantMsg
   // Recommendations
   if (has(t, ['who should', 'recommend', 'suggest', 'best match', 'find', 'connect with', 'mentor', 'someone', 'people who', 'anyone who', 'looking for', 'introduce'])) {
     const { picks, because } = recommend(t, ctx);
-    if (!picks.length) return { ...base, text: 'I couldn’t find anyone for that yet. Try widening your filters on the map.', actions: [{ label: 'Search people', href: '/search' }] };
+    if (!picks.length) {
+      const none = ctx.none ?? noPeople('ok', false);
+      return { ...base, text: `${none.title}. ${none.detail}`, actions: none.fix ? [none.fix] : undefined };
+    }
     return {
       ...base,
       text: `Here are good people to start with${because.length ? ` (${because.join(', ')})` : ', based on what you told us'}:\n\n${picks.map((p) => lineFor(p, ctx.prefs)).join('\n')}\n\nTap a name to see their profile. I can also draft a first message to any of them.`,
@@ -267,7 +273,7 @@ export function contextForClaude(ctx: AssistantContext): string {
     .map((x) => `- ${x.name} (id ${x.id}): ${x.role} at ${x.org}, ${x.areaName}. Field ${fieldLabel(x.field)}. Helps with: ${x.helpsWith.join('; ')}. Languages: ${x.languages.join(', ')}. Match: ${matchStrength(x, p)}. Bio: ${x.bio}${x.experience?.length ? `. Experience: ${x.experience.slice(0, 3).map((e) => `${e.title} at ${e.org}`).join('; ')}` : ''}`)
     .join('\n');
   const reqs = ctx.requests.filter((r) => r.status !== 'cancelled').map((r) => `${ctx.people.find((x) => x.id === r.personId)?.name ?? r.personId}: ${r.status}`).join('; ');
-  return `ABOUT THE USER\n${me}\n\nBEST-MATCHED PEOPLE NEARBY (demo profiles)\n${list}\n\nUSER'S REQUESTS\n${reqs || 'none'}`;
+  return `ABOUT THE USER\n${me}\n\nBEST-MATCHED PEOPLE NEARBY\n${list}\n\nUSER'S REQUESTS\n${reqs || 'none'}`;
 }
 
 /** Ask the Claude proxy. Returns null when it isn't configured or fails, so callers can fall back. */

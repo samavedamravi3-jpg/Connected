@@ -2,11 +2,11 @@
 
 | Profile | Channel | Audience | Demo fixtures | Backend |
 |---|---|---|---|---|
-| `development` | `development` | founders, dev client | allowed (`__DEV__`) | dev/test Supabase values |
+| `development` | `development` | founders, dev client | off unless the flag below is set | dev/test Supabase values |
 | `preview` | `preview` | invited testers (internal distribution link/QR) | **off** | production backend unless a separate project exists |
 | `production` | `production` | App Store / Play | **off** | production backend |
 
-Demo fixtures turn on only in `__DEV__` or with `EXPO_PUBLIC_ALLOW_DEMO=1`. Never set that flag in the `preview` or `production` EAS environments.
+Demo fixtures turn on only with `EXPO_PUBLIC_ALLOW_DEMO=1` (for a demo session: `EXPO_PUBLIC_ALLOW_DEMO=1 npx expo start -c`). A development server alone shows real members only. Never set that flag in the `preview` or `production` EAS environments.
 Unofficial Meetup/Devpost scraping runs in dev builds and whenever `EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES=1` is set; keep that flag unset in `preview` and `production`.
 
 ## Environment values (not in git)

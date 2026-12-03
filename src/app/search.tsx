@@ -1,25 +1,30 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MemberLock } from '@/components/MemberLock';
-import { Avatar } from '@/components/ui';
+import { Avatar, Button } from '@/components/ui';
 import { FIELDS } from '@/data/options';
 import { dataSource, type SearchHit } from '@/data/source';
+import { SEARCH_PAGE } from '@/lib/backend';
+import { noPeople, peopleAccess } from '@/lib/discovery';
 import { approxDistance, distanceMi } from '@/lib/geo';
 import { BLOCKED_MESSAGE, checkText } from '@/lib/moderation';
 import { matchStrength } from '@/lib/match';
 import { useApp } from '@/state/AppState';
 import { C, F, R, S, T } from '@/theme';
 
-const SUGGESTIONS = ['Nursing', 'Spanish', 'Python', 'South End', 'Interview prep', 'First-gen', 'Recruiter', 'Mediterranean'];
+const SUGGESTIONS = ['Nursing', 'Spanish', 'Python', 'Fintech', 'Interview prep', 'First-gen', 'Recruiter', 'Mediterranean'];
 
 export default function SearchScreen() {
   const app = useApp();
   const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
-  const [result, setResult] = useState<{ q: string; hits: SearchHit[] } | null>(null);
+  const [result, setResult] = useState<{ q: string; who: string; hits: SearchHit[]; next: number | null; failed: boolean } | null>(null);
+  const who = app.session?.userId ?? '';
+  const [attempt, setAttempt] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const origin = app.here?.coord ?? null; // unknown location: no distances shown, never a default city
   const from = app.here?.isGps ? 'away' : app.here ? `from ${app.here.label}` : '';
 
@@ -27,16 +32,33 @@ export default function SearchScreen() {
     let alive = true;
     const query = q.trim();
     if (!query || !checkText(query).ok) return;
-    dataSource.searchPeople(query).then((hits) => {
-      if (alive) setResult({ q: query, hits: hits.filter((h) => !app.blocked.includes(h.person.id) && !app.muted.includes(h.person.id)) });
-    });
+    dataSource.searchPeople(query).then(
+      (r) => { if (alive) setResult({ q: query, who, hits: r.hits, next: r.more ? SEARCH_PAGE : null, failed: false }); },
+      () => { if (alive) setResult({ q: query, who, hits: [], next: null, failed: true }); },
+    );
     return () => { alive = false; };
-  }, [q, app.blocked, app.muted, app.session, app.showDemo]);
+  }, [q, who, app.idStatus, app.showDemo, attempt]);
 
   const query = q.trim();
-  const hits = query && result?.q === query ? result.hits : [];
+  const current = query && result?.q === query && result.who === who ? result : null;
+  const hits = (current?.hits ?? []).filter((h) => !app.blocked.includes(h.person.id) && !app.muted.includes(h.person.id));
+  const none = noPeople(peopleAccess({ signedIn: !!app.session, onboarded: app.onboarded, verified: app.idStatus === 'verified' }), !!current?.failed);
+  const showMore = async () => {
+    if (!current || current.next === null || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const r = await dataSource.searchPeople(current.q, current.next);
+      const next = r.more ? current.next + SEARCH_PAGE : null;
+      setResult((cur) => (cur?.q !== current.q || cur.who !== current.who ? cur : { ...cur, next, hits: [...cur.hits, ...r.hits.filter((h) => !cur.hits.some((x) => x.person.id === h.person.id))] }));
+    } catch {
+      Alert.alert('Couldn’t load more', 'Check your connection and try again.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+  const retry = () => { setResult(null); setAttempt((n) => n + 1); };
   const blockedQuery = !!query && !checkText(query).ok;
-  const searching = !!query && !blockedQuery && result?.q !== query;
+  const searching = !!query && !blockedQuery && !current;
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -65,6 +87,7 @@ export default function SearchScreen() {
         </View>
       </View>
       <MemberLock what="people in search" style={{ paddingHorizontal: S.lg, paddingTop: S.md }} />
+      <Text style={[T.small, { paddingHorizontal: S.lg, paddingTop: S.sm }]}>Names, organizations and areas: members anywhere in the US. Distance and map filters don’t apply here.</Text>
 
       {!query ? (
         <FlatList
@@ -110,13 +133,15 @@ export default function SearchScreen() {
                 <Text style={[T.small, { textAlign: 'center' }]}>{BLOCKED_MESSAGE}</Text>
               </View>
             ) : (
-              <View style={styles.empty}>
-                <Ionicons name="search-outline" size={32} color={C.ink3} />
-                <Text style={T.h3}>No one matches “{query}”</Text>
-                <Text style={[T.small, { textAlign: 'center' }]}>Try a skill, a company type, a neighborhood or a language.</Text>
+              <View style={styles.empty} accessibilityLiveRegion="polite">
+                <Ionicons name={current?.failed ? 'cloud-offline-outline' : 'search-outline'} size={32} color={C.ink3} />
+                <Text style={[T.h3, { textAlign: 'center' }]}>{none.title}</Text>
+                <Text style={[T.small, { textAlign: 'center' }]}>{none.detail}</Text>
+                {current?.failed ? <Button label="Try again" small icon="refresh" onPress={retry} /> : null}
               </View>
             )
           }
+          ListFooterComponent={current && current.next !== null ? <Button label={loadingMore ? 'Loading…' : 'Show more'} variant="secondary" disabled={loadingMore} onPress={showMore} style={{ marginTop: S.md }} /> : undefined}
           renderItem={({ item: { person: p, matched } }) => {
             const d = origin && !p.areaHidden ? distanceMi(origin, p.coord) : null;
             const strong = matchStrength(p, app.prefs) === 'strong';
@@ -129,7 +154,7 @@ export default function SearchScreen() {
                 <Avatar name={p.name} uri={p.photo} size={48} ring={strong} />
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={styles.name} numberOfLines={1}>{p.name}</Text>
+                    <Text style={styles.name} numberOfLines={1}>{p.name}{p.isDemo ? ' · Demo' : ''}</Text>
                     {strong ? <Ionicons name="star" size={12} color={C.accent} accessibilityLabel="Strong match" /> : null}
                   </View>
                   <Text style={T.small} numberOfLines={1}>{p.role} · {p.org}</Text>

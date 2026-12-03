@@ -7,8 +7,14 @@ import test from 'node:test';
 // screen, so it under-compensates by the sheet's top gap and the bottom of the view stays under the keyboard.
 const src = (f: string) => readFileSync(join(__dirname, '..', '..', f), 'utf8');
 
-test('the assistant, with its fixed composer, is full screen and avoids the keyboard on both platforms', () => {
-  assert.match(src('app/_layout.tsx'), /name="assistant" options=\{\{[^}]*presentation: 'fullScreenModal'/);
+test('a chat opened from the profile sheet replaces it, so the keyboard maths stay full screen', () => {
+  const src = readFileSync('src/app/person/[id].tsx', 'utf8');
+  assert.doesNotMatch(src, /router\.push\(\{ pathname: '\/chat/);
+  assert.match(src, /router\.replace\(\{ pathname: '\/chat/);
+});
+
+test('the assistant, with its fixed composer, is not a page sheet and avoids the keyboard on both platforms', () => {
+  assert.doesNotMatch(src('app/_layout.tsx'), /name="assistant" options=\{\{[^}]*presentation: 'modal'/);
   assert.match(src('app/assistant.tsx'), /<KeyboardAvoidingView[^>]*behavior="padding"/);
 });
 

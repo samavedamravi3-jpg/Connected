@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { nameTerms, noPeople, peopleAccess, visibility } from '../discovery';
+
+test('search terms cannot reshape the database filter', () => {
+  assert.deepEqual(nameTerms('Kartik Shinde'), ['Kartik', 'Shinde']);
+  assert.deepEqual(nameTerms("O'Brien, id.eq.(1)%_*"), ["O'Brien", 'id', 'eq']);
+  assert.deepEqual(nameTerms('a , %'), []);
+  assert.equal(nameTerms('aa bb cc dd ee ff').length, 4);
+});
+
+test('an empty list says why: failure, signed out, unverified, setup, or truly nobody', () => {
+  const ok = peopleAccess({ signedIn: true, onboarded: true, verified: true });
+  assert.equal(noPeople(ok, true).title, 'Couldn’t load people');
+  assert.equal(noPeople(ok, false).title, 'No matching members');
+  assert.match(noPeople(peopleAccess({ signedIn: false, onboarded: true, verified: false }), false).title, /Sign in/);
+  assert.match(noPeople(peopleAccess({ signedIn: true, onboarded: true, verified: false }), false).title, /Verify your ID/);
+  assert.match(noPeople(peopleAccess({ signedIn: true, onboarded: false, verified: true }), false).title, /Finish setting up/);
+});
+
+test('you are only called visible when members can really find you', () => {
+  const all = { signedIn: true, restricted: false, verified: true, profileSaved: true, discoverable: true, sharingArea: true, hasArea: true };
+  assert.equal(visibility(all).onMap, true);
+  for (const k of Object.keys(all) as (keyof typeof all)[]) assert.equal(visibility({ ...all, [k]: k === 'restricted' }).onMap, false, k);
+  assert.equal(visibility({ ...all, verified: false }).label, 'Not visible yet');
+});

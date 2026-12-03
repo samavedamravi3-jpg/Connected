@@ -18,7 +18,8 @@ const CHARLOTTE_CENTER = { latitude: 35.2271, longitude: -80.8431 };
  * Meetup's and Devpost's public endpoints answer without a key, but neither has granted Connected API access and their
  * photos are not licensed to us. They stay off in production unless a build opts in (EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES=1).
  */
-const UNOFFICIAL_SOURCES = DEMO_ALLOWED || process.env.EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES === '1';
+declare const __DEV__: boolean | undefined;
+const UNOFFICIAL_SOURCES = DEMO_ALLOWED || (typeof __DEV__ !== 'undefined' && __DEV__ === true) || process.env.EXPO_PUBLIC_UNOFFICIAL_EVENT_SOURCES === '1';
 
 const MEETUP = 'https://api.meetup.com/gql-ext';
 const DEVPOST = 'https://devpost.com/api/hackathons';
