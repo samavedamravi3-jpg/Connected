@@ -99,9 +99,10 @@ export default function ProfileTab() {
             </View>
             <Text style={T.muted}>{statusLabel(profile.status)}{profile.org ? ` · ${profile.org}` : ''}{prefs.field ? ` · ${fieldLabel(prefs.field)}` : ''}</Text>
             <View style={styles.visibleRow}>
-              {prefs.discoverable ? <View style={styles.visibleDot} /> : <Ionicons name="eye-off-outline" size={14} color={C.ink3} />}
-              <Text style={[styles.visibleText, prefs.discoverable && { color: C.ok }]}>{prefs.discoverable ? 'Visible nearby' : 'Hidden'}</Text>
+              {app.visibility.onMap ? <View style={styles.visibleDot} /> : <Ionicons name="eye-off-outline" size={14} color={C.ink3} />}
+              <Text style={[styles.visibleText, app.visibility.onMap && { color: C.ok }]}>{app.visibility.label}</Text>
             </View>
+            {app.visibility.onMap ? null : <Text style={[T.small, { textAlign: 'center' }]}>{app.visibility.why}</Text>}
           </View>
         </View>
         {profile.intro ? <Text style={styles.intro} numberOfLines={3}>{profile.intro}</Text> : null}
@@ -160,7 +161,11 @@ export default function ProfileTab() {
                 {app.idStatus === 'verified' ? <IdBadge label size={18} /> : <Button label={ID_BUTTON[app.idStatus]} small onPress={() => router.push('/verify-id')} />}
               </View>
               <Text style={T.small}>
-                {prefs.shareMode === 'area'
+                {!app.profileReady
+                  ? 'Your profile isn’t saved to your account yet. Your details are still on this phone.'
+                  : app.profileSaveIssue
+                  ? 'Your latest profile changes may not be saved or public yet. See Profile below.'
+                  : prefs.shareMode === 'area'
                   ? 'Your profile is saved to your account. People see only your rough area on the map (about 1 km).'
                   : 'Your profile is saved to your account. You chose public places only, so you appear in search but not on the map.'}
               </Text>
@@ -211,7 +216,7 @@ export default function ProfileTab() {
       </Section>
 
       {!app.session ? (
-        <Note icon="flask-outline">{app.backendEnabled ? 'Guest mode: this profile lives on this phone and nobody can see it. Create an account under Account above to meet real members.' : 'Offline mode: this profile lives on this phone.'}</Note>
+        <Note icon="flask-outline">{app.backendEnabled ? 'Local profile: it lives only on this phone and nobody can see it. Create an account under Account above. Your details here are kept.' : 'Local profile: this copy of Connected can’t create accounts. Your details stay on this phone; don’t delete the app.'}</Note>
       ) : null}
 
       <ResumeExperienceCard />
@@ -252,7 +257,7 @@ export default function ProfileTab() {
               <Tag label={doorState(d, app.now) === 'live' ? 'Open now' : 'Coming up'} tone={doorState(d, app.now) === 'live' ? 'ok' : 'warn'} />
             </Row>
             <Text style={T.small}>{fmtWindow(d.start, d.end)} · {d.lengthMin} min each</Text>
-            <Text style={T.small}>Visible to: {d.audience.map(audienceLabel).join(', ')}</Text>
+            <Text style={T.small}>Chosen audience: {d.audience.map(audienceLabel).join(', ')}. Saved on this phone only; members can’t see it yet.</Text>
             <Row>
               <Button label="Edit" variant="secondary" small onPress={() => router.push({ pathname: '/open-door', params: { id: d.id } })} />
               <Button label="End now" variant="secondary" small onPress={() => app.endDoor(d.id)} />
@@ -267,7 +272,7 @@ export default function ProfileTab() {
         <View style={styles.switchRow}>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={T.label}>Show me in nearby discovery</Text>
-            <Text style={T.small}>{prefs.discoverable ? 'People who match can find your profile.' : 'You’re hidden. You can still browse and send requests.'}</Text>
+            <Text style={T.small}>{!prefs.discoverable ? 'You’re hidden. You can still browse and send requests.' : app.session ? 'Lets verified members find you once your profile is saved and your ID is checked.' : 'Takes effect after you create an account, save your profile and pass the ID check.'}</Text>
           </View>
           <Switch value={prefs.discoverable} onValueChange={(v) => app.setPrefs({ discoverable: v })} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Show me in nearby discovery" />
         </View>

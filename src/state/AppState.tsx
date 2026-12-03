@@ -25,6 +25,7 @@ import { photoUploadBodies } from '@/lib/photo';
 import { createProfileSync, type SaveIssue, type SyncState } from '@/lib/profileSync';
 import { NOT_VERIFIED, toVerification, type Verification } from '@/lib/verification';
 import { backendEnabled, supabase } from '@/lib/supabase';
+import { visibility } from '@/lib/discovery';
 
 const KEY = STATE_KEY;
 const REPLY_DELAY_MS = 6000;
@@ -117,6 +118,8 @@ type Ctx = Omit<AppData, 'requests' | 'messages'> & {
   idStatus: IdStatus;
   /** Moderation has hidden your account from other members. */
   restricted: boolean;
+  /** Whether members can really find you, and the plain reason if not. */
+  visibility: ReturnType<typeof visibility>;
   /** Re-reads your ID status. Resolves false when the server couldn't be reached (the last status is kept). */
   refreshId: () => Promise<boolean>;
   /** Real-member areas (real people, search, requests, chats, events) are locked: backend on and no live ID check. */
@@ -546,6 +549,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshVerification,
       idStatus,
       restricted: !!idRead && idRead.uid === sessionUserId && idRead.hidden,
+      visibility: visibility({
+        backend: backendEnabled, signedIn: !!session, restricted: !!idRead && idRead.uid === sessionUserId && idRead.hidden, verified: idStatus === 'verified',
+        profileSaved: profileSync.ready, discoverable: data.prefs.discoverable, sharingArea: data.prefs.shareMode === 'area', hasArea: !!here,
+      }),
       refreshId,
       memberLocked: backendEnabled && idStatus !== 'verified',
       profileReady: profileSync.ready,

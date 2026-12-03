@@ -19,16 +19,17 @@ export function noPeople(access: PeopleAccess, failed: boolean): Empty {
 }
 
 /** Whether other members can actually find you right now, not just what your switches say. */
-export function visibility(s: { signedIn: boolean; restricted: boolean; verified: boolean; profileSaved: boolean; discoverable: boolean; sharingArea: boolean; hasArea: boolean }): { onMap: boolean; label: string; why: string } {
+export function visibility(s: { backend: boolean; signedIn: boolean; restricted: boolean; verified: boolean; profileSaved: boolean; discoverable: boolean; sharingArea: boolean; hasArea: boolean }): { onMap: boolean; label: string; why: string } {
   const off = (label: string, why: string) => ({ onMap: false, label, why });
-  if (!s.signedIn) return off('Hidden', 'Sign in so members can find you.');
+  if (!s.backend) return off('On this phone only', 'This copy of Connected has no account server, so it can’t create accounts. Nobody can see this profile.');
+  if (!s.signedIn) return off('On this phone only', 'No account is signed in, so nobody can see this profile.');
   if (s.restricted) return off('Not visible', 'Your account is hidden while reports are reviewed.');
   if (!s.discoverable) return off('Hidden', 'Nearby discovery is off.');
-  if (!s.verified) return off('Not visible yet', 'Members can only see you after your ID check.');
-  if (!s.profileSaved) return off('Not visible yet', 'Your profile hasn’t been saved to your account yet.');
+  if (!s.profileSaved) return off('Profile not saved yet', 'You’re signed in, but your profile hasn’t been saved to your account.');
+  if (!s.verified) return off('Not visible: ID check needed', 'Members can only see you after your ID check.');
   if (!s.sharingArea) return off('Search only', 'You can be found by search, but not on the map.');
   if (!s.hasArea) return off('Search only', 'Turn on location or choose your area to appear on the map.');
-  return { onMap: true, label: 'Visible', why: 'People nearby see only your rough area (about 1 km).' };
+  return { onMap: true, label: 'Visible nearby', why: 'People nearby see only your rough area (about 1 km).' };
 }
 
 /**

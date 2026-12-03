@@ -21,7 +21,7 @@ import { GOALS, fieldLabel } from '@/data/options';
 import { PlacePicker } from '@/components/PlacePicker';
 import { US_FRAME } from '@/data/usPlaces';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
-import { noPeople, peopleAccess, visibility } from '@/lib/discovery';
+import { noPeople, peopleAccess } from '@/lib/discovery';
 import { clearSimulatedMatches, dataSource, remoteFailed, simulateNearbyMatch } from '@/data/source';
 import type { CommunityEvent, LatLng, NearbyPerson } from '@/data/types';
 import { activeFilterCount, defaultFilters, isFreeToday, withinRange, type Filters } from '@/lib/filters';
@@ -375,12 +375,13 @@ export default function MapScreen() {
   }, [people, selected, lonePeople]);
 
   // Visibility: one persistent, honest status on the map. "Visible in <area>" or "Hidden", and pause from here.
-  const vis = visibility({ signedIn: !!app.session, restricted: app.restricted, verified: app.idStatus === 'verified', profileSaved: app.profileReady, discoverable: prefs.discoverable, sharingArea: prefs.shareMode === 'area', hasArea: !!app.here });
+  const vis = app.visibility;
   const visible = vis.onMap;
   const visibleArea = shortPlace(loc.place ?? (app.here && !app.here.isGps ? app.here.label : '') ?? '') || 'your area';
   const visibilityMenu = () => {
     if (!app.session) {
-      return Alert.alert('You’re hidden', 'Guests never appear on the map. Sign in to choose whether people nearby can see your rough area.', [
+      if (!app.backendEnabled) return Alert.alert(vis.label, vis.why);
+      return Alert.alert(vis.label, vis.why, [
         { text: 'Not now', style: 'cancel' },
         { text: 'Sign in', onPress: () => router.push('/auth') },
       ]);
@@ -393,7 +394,7 @@ export default function MapScreen() {
     }
     // Switches already on: something else is in the way, so say what instead of offering to flip them again.
     if (prefs.discoverable && prefs.shareMode === 'area') {
-      return Alert.alert(vis.label, vis.why, app.idStatus === 'verified' ? [{ text: 'OK' }] : [{ text: 'Not now', style: 'cancel' }, { text: 'Verify your ID', onPress: () => router.push('/verify-id') }]);
+      return Alert.alert(vis.label, vis.why, app.idStatus === 'verified' || !app.profileReady ? [{ text: 'OK' }] : [{ text: 'Not now', style: 'cancel' }, { text: 'Verify your ID', onPress: () => router.push('/verify-id') }]);
     }
     Alert.alert('You’re hidden', 'Nobody nearby can see you right now. You can still browse and send requests.', [
       { text: 'Stay hidden', style: 'cancel' },
