@@ -209,6 +209,9 @@ begin
   if new.status = 'accepted' and not (public.is_real_member(old.from_user) and public.is_real_member(old.to_user)) then
     raise exception 'id_required' using errcode = '42501';
   end if;
+  if new.status = 'accepted' and public.is_blocked(old.from_user, old.to_user) then
+    raise exception 'blocked' using errcode = '42501';
+  end if;
   if new.status = 'cancelled' and not (old.status in ('requested', 'accepted') and auth.uid() in (old.from_user, old.to_user)) then
     raise exception 'This request can no longer be cancelled';
   end if;
@@ -341,6 +344,7 @@ create policy "messages: send when accepted" on public.messages
       select 1 from public.connection_requests r
       where r.id = request_id and r.status = 'accepted' and (select auth.uid()) in (r.from_user, r.to_user)
         and public.is_real_member(r.from_user) and public.is_real_member(r.to_user)
+        and not public.is_blocked(r.from_user, r.to_user) -- a block ends contact, even in a chat accepted earlier
     )
   );
 
