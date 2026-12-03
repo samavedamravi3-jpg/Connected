@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui';
 import { dataSource } from '@/data/source';
@@ -9,6 +9,7 @@ import type { Person } from '@/data/types';
 import { builtInReply, type AssistantAction, type AssistantContext, type AssistantMsg } from '@/lib/assistant';
 import { allowedNow } from '@/lib/guard';
 import { firstName, matchStrength } from '@/lib/match';
+import { useKeyboardOpen } from '@/lib/useKeyboardOpen';
 import { useApp } from '@/state/AppState';
 import { C, R, S, T } from '@/theme';
 
@@ -24,7 +25,7 @@ export default function AssistantScreen() {
   const list = useRef<FlatList<AssistantMsg>>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [text, setText] = useState('');
-  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  const keyboardOpen = useKeyboardOpen();
   const [msgs, setMsgs] = useState<AssistantMsg[]>([]);
   const nextId = useRef(0);
 
@@ -33,12 +34,6 @@ export default function AssistantScreen() {
     // App help still works if nearby profiles cannot be loaded.
     dataSource.listPeople().then((ps) => alive && setPeople(ps)).catch(() => {});
     return () => { alive = false; };
-  }, []);
-
-  useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardOpen(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardOpen(false));
-    return () => { show.remove(); hide.remove(); };
   }, []);
 
   const visiblePeople = people.filter((p) => !app.blocked.includes(p.id) && !app.muted.includes(p.id));
@@ -54,10 +49,17 @@ export default function AssistantScreen() {
     setText('');
   };
 
+  const scrollToLatest = () => setTimeout(() => list.current?.scrollToEnd({ animated: true }), 80);
   useEffect(() => {
-    const t = setTimeout(() => list.current?.scrollToEnd({ animated: true }), 80);
+    const t = scrollToLatest();
     return () => clearTimeout(t);
-  }, [msgs.length, keyboardOpen]);
+  }, [msgs.length]);
+  // Only when the keyboard opens: dragging up through history closes it, and that must not jump back down.
+  useEffect(() => {
+    if (!keyboardOpen) return;
+    const t = scrollToLatest();
+    return () => clearTimeout(t);
+  }, [keyboardOpen]);
 
   const go = (a: AssistantAction) => {
     if (a.href.startsWith('/(tabs)')) router.dismissTo(a.href as '/(tabs)/inbox');
@@ -68,11 +70,11 @@ export default function AssistantScreen() {
   const showSuggestions = !keyboardOpen && !text.trim();
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.header, { paddingTop: Platform.OS === 'android' ? insets.top + S.sm : S.md }]}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior="padding">
+      <View style={[styles.header, { paddingTop: insets.top + S.sm }]}>
         <View style={{ flex: 1 }}>
-          <Text style={T.h2} accessibilityRole="header">Connected assistant</Text>
-          <Text style={T.small}>Built-in assistant</Text>
+          <Text style={T.h2} accessibilityRole="header" maxFontSizeMultiplier={1.6}>Connected assistant</Text>
+          <Text style={T.small} maxFontSizeMultiplier={1.6}>Built-in assistant</Text>
         </View>
         <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Close assistant" hitSlop={8} style={styles.close}>
           <Ionicons name="close" size={22} color={C.ink} />
@@ -163,6 +165,7 @@ export default function AssistantScreen() {
           placeholderTextColor={C.ink3}
           style={styles.input}
           multiline
+          maxFontSizeMultiplier={2}
           onSubmitEditing={() => send(text)}
           accessibilityLabel="Message the assistant"
         />

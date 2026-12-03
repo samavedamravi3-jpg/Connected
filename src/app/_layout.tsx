@@ -60,7 +60,8 @@ export default function RootLayout() {
             <Stack.Screen name="legal/[doc]" options={{ title: 'Policy' }} />
             <Stack.Screen name="privacy" options={{ title: 'Privacy & data' }} />
             <Stack.Screen name="delete-account" options={{ title: 'Delete my account', presentation: 'modal' }} />
-            <Stack.Screen name="assistant" options={{ headerShown: false, presentation: 'modal' }} />
+            {/* Full screen, not a page sheet: a sheet throws off keyboard avoidance and hides the message box. */}
+            <Stack.Screen name="assistant" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
           </Stack>
           <NotificationRouting />
           {introDone ? null : <Intro onDone={() => setIntroDone(true)} />}
