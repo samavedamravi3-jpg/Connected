@@ -4,7 +4,6 @@ import { ActivityIndicator, View } from 'react-native';
 import { dataSource } from '@/data/source';
 import { conversations } from '@/lib/conversations';
 import { useApp } from '@/state/AppState';
-import { DEMO_ALLOWED } from '@/lib/appConfig';
 import { C, F } from '@/theme';
 
 export default function TabLayout() {
@@ -45,7 +44,7 @@ export default function TabLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Map', headerShown: false, tabBarIcon: ({ color }) => <Ionicons name="map-outline" size={22} color={String(color)} /> }} />
-      <Tabs.Screen name="nearby" options={{ title: 'Nearby', headerShown: false, href: DEMO_ALLOWED ? undefined : null, // posts are local-only sample data until a backend exists (docs/nearby-posts.md)
+      <Tabs.Screen name="nearby" options={{ title: 'Nearby', headerShown: false, // Always shown; locked until a live ID check (FeatureLock). Posts stay on this phone until the backend exists (docs/nearby-posts.md).
          tabBarIcon: ({ color }) => <Ionicons name="images-outline" size={22} color={String(color)} /> }} />
       <Tabs.Screen name="events" options={{ title: 'Events', tabBarIcon: ({ color }) => <Ionicons name="calendar-outline" size={22} color={String(color)} /> }} />
       <Tabs.Screen

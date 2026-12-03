@@ -18,6 +18,7 @@ import { fullName, matchPoints, matchScore } from '@/lib/match';
 import { checkText, fieldMessage, PROFILE_TEXT, profileFieldMessages } from '@/lib/moderation';
 import { allowedNow } from '@/lib/guard';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { setDemoPreview } from '@/lib/demoPreview';
 import { pickProfilePhoto } from '@/lib/photo';
 import { useApp } from '@/state/AppState';
 import { C, F, R, S, T } from '@/theme';
@@ -144,6 +145,11 @@ export default function Onboarding() {
       <Welcome
         onStart={() => setPhase(app.backendEnabled && !app.session ? 'account' : 'steps')}
         onSample={DEMO_ALLOWED ? () => { app.loadSample(); router.replace('/'); } : undefined}
+        onPreview={DEMO_ALLOWED ? undefined : () => {
+          // Fill in a sample profile, let it save, then restart in the demo preview.
+          app.loadSample();
+          setTimeout(() => void setDemoPreview(true), 500);
+        }}
         onSignIn={app.backendEnabled ? () => router.push('/auth') : undefined}
       />
     );
@@ -492,7 +498,7 @@ export default function Onboarding() {
   );
 }
 
-function Welcome({ onStart, onSample, onSignIn }: { onStart: () => void; onSample?: () => void; onSignIn?: () => void }) {
+function Welcome({ onStart, onSample, onSignIn, onPreview }: { onStart: () => void; onSample?: () => void; onSignIn?: () => void; onPreview?: () => void }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: C.accent }}>
@@ -530,6 +536,15 @@ function Welcome({ onStart, onSample, onSignIn }: { onStart: () => void; onSampl
           <Button label="Get started" icon="arrow-forward" onPress={onStart} />
           {onSignIn ? <Button label="I already have an account" variant="secondary" onPress={onSignIn} /> : null}
           {onSample ? <Button label="Look around with a sample profile (dev build)" variant="quiet" onPress={onSample} /> : null}
+          {onPreview ? (
+            <Pressable onPress={onPreview} accessibilityRole="button" accessibilityHint="Restarts the app with sample people, events, posts and circles" style={({ pressed }) => [styles.preview, pressed && { opacity: 0.7 }]}>
+              <Ionicons name="eye-outline" size={20} color={C.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={[T.label, { color: C.accent }]}>Preview the full demo</Text>
+                <Text style={T.small}>See every feature with sample people, events, posts and circles. Nothing is real or shared.</Text>
+              </View>
+            </Pressable>
+          ) : null}
           <LegalLinks ids={['terms', 'privacy', 'refunds', 'cookies']} style={{ justifyContent: 'center' }} />
         </View>
       </ScrollView>
@@ -611,6 +626,7 @@ function Field({ label, hint, error, children }: { label: string; hint?: string;
 }
 
 const styles = StyleSheet.create({
+  preview: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingVertical: S.md, paddingHorizontal: S.md, borderRadius: R.md, backgroundColor: C.accentSoft },
   nameRow: { flexDirection: 'row', gap: S.md },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: S.sm, paddingHorizontal: S.sm },
   progress: { flex: 1, flexDirection: 'row', gap: 4 },

@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RoundTable } from '@/components/RoundTable';
+import { RoundTable, SeatDots } from '@/components/RoundTable';
 import { Avatar, Button } from '@/components/ui';
-import { buildDemoCircles } from '@/data/circles';
+import { buildDemoCircles, circleTint } from '@/data/circles';
 import { venueById } from '@/data/options';
 import { dataSource } from '@/data/source';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
@@ -37,10 +37,11 @@ export default function CircleScreen() {
       <Stack.Screen options={{ title: '' }} />
       <ScrollView contentContainerStyle={{ padding: S.lg, paddingBottom: insets.bottom + 110, gap: S.xl }}>
         <View style={{ alignItems: 'center', gap: S.lg }}>
-          <RoundTable seats={c.seats} people={seated} size={260} />
+          <View style={[styles.stage, { backgroundColor: circleTint(c.field).table }]}><RoundTable seats={c.seats} people={seated} size={260} live tint={circleTint(c.field).tint} tableColor={C.surface} icon={circleTint(c.field).icon} /></View>
           <View style={{ alignItems: 'center', gap: 4 }}>
             <Text style={styles.kind}>COLLAB CIRCLE · DEMO</Text>
             <Text style={styles.title}>{c.topic}</Text>
+            <SeatDots seats={c.seats} taken={seated.length} tint={circleTint(c.field).tint} />
             <Text style={styles.seats}>{open > 0 ? `${open} seat${open === 1 ? '' : 's'} open` : 'Table full'} · {c.seats} people max</Text>
           </View>
         </View>
@@ -100,6 +101,7 @@ export default function CircleScreen() {
 }
 
 const styles = StyleSheet.create({
+  stage: { alignSelf: 'stretch', alignItems: 'center', paddingVertical: S.xl, borderRadius: 32 },
   kind: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2, color: C.accent },
   title: { fontFamily: F.display, fontSize: 28, lineHeight: 33, color: C.ink, textAlign: 'center', letterSpacing: -0.4 },
   seats: { fontSize: 14, color: C.ink3 },

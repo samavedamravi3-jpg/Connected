@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FeatureLock, useFeatureLocked } from '@/components/FeatureLock';
 import { PostItem } from '@/components/posts/PostItem';
 import { RespondSheet } from '@/components/posts/RespondSheet';
 import { TextTabs } from '@/components/TextTabs';
@@ -13,7 +14,7 @@ import { Avatar, Segmented } from '@/components/ui';
 import { AREAS } from '@/data/options';
 import { dataSource } from '@/data/source';
 import { FILTERS, INTENTS, RADII, alertDigest, matchesFilter, postState, type FeedFilter, type NearbyPost, type PostIntent, type RadiusMi } from '@/lib/posts/model';
-import { OfflineError, postsSource } from '@/lib/posts/source';
+import { OfflineError, POSTS_SHARED, postsSource } from '@/lib/posts/source';
 import { markActivitySeen, setAlerts, setArea, setRadius, toggleSaved, usePostsLocal } from '@/lib/posts/store';
 import { useRelation, useViewerArea } from '@/lib/posts/viewer';
 import { useApp } from '@/state/AppState';
@@ -34,6 +35,7 @@ export default function Nearby() {
   const [refreshing, setRefreshing] = useState(false);
   const [sheet, setSheet] = useState<'area' | 'activity' | null>(null);
   const [responding, setResponding] = useState<NearbyPost | null>(null);
+  const locked = useFeatureLocked();
   const myId = app.session?.userId ?? 'me';
   const blocked = useMemo(() => new Set([...app.blocked, ...app.muted]), [app.blocked, app.muted]);
 
@@ -123,11 +125,20 @@ export default function Nearby() {
       <State
         icon="images-outline"
         title={`Quiet around ${viewer.area.name}`}
-        line="Be the first to share what you’re up to."
+        line={POSTS_SHARED ? 'Be the first to share what you’re up to.' : 'Nearby posts are opening soon. For now, what you post is saved on this phone only.'}
         link={wider ? `Expand to ${wider} mi` : 'Create a post'}
         onLink={() => (wider ? setRadius(wider) : publish())}
       />
     );
+
+  if (locked) {
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: C.surface }} contentContainerStyle={{ paddingTop: insets.top + S.sm }}>
+        <View style={styles.header}><Text style={styles.title} accessibilityRole="header">Nearby</Text></View>
+        <FeatureLock icon="images-outline" title="Nearby" blurb="Short-lived photo posts from people around you: who’s working on what, who needs a hand, who’s going to tonight’s event." />
+      </ScrollView>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: C.surface }}>
@@ -317,7 +328,7 @@ const styles = StyleSheet.create({
   link: { fontSize: 15, fontWeight: '600', color: C.accent, marginTop: S.xs },
   end: { alignItems: 'center', gap: 4, paddingVertical: S.xxl },
   endText: { fontSize: 14, color: C.ink3 },
-  scrim: { flex: 1, backgroundColor: 'rgba(27,26,33,0.3)' },
+  scrim: { flex: 1, backgroundColor: C.scrim },
   sheet: { backgroundColor: C.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: S.lg, gap: S.md },
   handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.line2 },
   sheetTitle: { fontFamily: F.display, fontSize: 22, color: C.ink },

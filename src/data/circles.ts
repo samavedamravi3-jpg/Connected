@@ -3,6 +3,7 @@
  * These are DEMO circles made from the built-in demo profiles, always labeled as demo.
  * Real circles need a backend table (circles + seats) so members see each other; joining here stays on this phone.
  */
+import { C } from '../theme';
 import type { FieldId } from './types';
 
 export type Circle = {
@@ -41,4 +42,15 @@ export function buildDemoCircles(now: number): Circle[] {
     { id: 'c-health', topic: 'Breaking into healthcare', blurb: 'Clinical and non-clinical paths, credentials, and first jobs.', field: 'health', venueId: 'main-library', start: next(2, 17, now), lengthMin: 60, seats: 4, members: ['priya', 'marcus'], isDemo: true },
     { id: 'c-energy', topic: 'Clean energy careers', blurb: 'Engineers and career changers talking grid, solar and how to get in.', field: 'energy', venueId: 'railtrail-cafe', start: next(5, 17, now), lengthMin: 60, seats: 3, members: ['nia', 'carlos'], isDemo: true },
   ];
+}
+
+/** A circle's color, from its field, so the list isn't one shade of purple. Read at render time (theme-aware). */
+export function circleTint(field?: FieldId): { tint: string; table: string; icon: 'cafe-outline' | 'trending-up-outline' | 'color-palette-outline' | 'medkit-outline' | 'flash-outline' } {
+  switch (field) {
+    case 'finance': return { tint: C.accent, table: C.accentSoft, icon: 'trending-up-outline' };
+    case 'design': return { tint: C.warm, table: C.warmSoft, icon: 'color-palette-outline' };
+    case 'health': return { tint: C.ok, table: C.okSoft, icon: 'medkit-outline' };
+    case 'energy': return { tint: C.blue, table: C.blueSoft, icon: 'flash-outline' };
+    default: return { tint: C.ink2, table: C.bg2, icon: 'cafe-outline' };
+  }
 }

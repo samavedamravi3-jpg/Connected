@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '600', color: C.ink },
   role: { fontSize: 13, fontWeight: '400', color: C.ink3 },
   meta: { fontSize: 12, color: C.ink3, marginTop: 1 },
-  left: { fontSize: 12, fontWeight: '600', color: C.accent },
+  left: { fontSize: 12, fontWeight: '600', color: C.warm },
   body: { paddingHorizontal: S.lg, gap: 6 },
   intent: { fontSize: 11, fontWeight: '700', letterSpacing: 1, color: C.accent },
   caption: { fontFamily: F.displaySemi, fontSize: 17, lineHeight: 24, color: C.ink },

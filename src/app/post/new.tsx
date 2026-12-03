@@ -6,12 +6,13 @@ import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FeatureLock, useFeatureLocked } from '@/components/FeatureLock';
 import { PostPhoto } from '@/components/posts/PostPhoto';
 import { Button, Segmented } from '@/components/ui';
 import { AREAS, statusLabel } from '@/data/options';
 import { fullName } from '@/lib/match';
 import { CAPTION_MAX, EXPIRIES, INTENTS, RADII, draftHasContent, emptyDraft, validateDraft, type Draft, type ExpiryHours, type RadiusMi } from '@/lib/posts/model';
-import { postsSource } from '@/lib/posts/source';
+import { POSTS_SHARED, postsSource } from '@/lib/posts/source';
 import { getPosts, setDraft } from '@/lib/posts/store';
 import { useViewerArea } from '@/lib/posts/viewer';
 import { fmtTime } from '@/lib/time';
@@ -39,6 +40,7 @@ export default function NewPost() {
   const [pickArea, setPickArea] = useState(false);
   const [upload, setUpload] = useState<{ state: 'idle' | 'sending' | 'failed'; progress: number; error?: string }>({ state: 'idle', progress: 0 });
   const needsSignIn = app.backendEnabled && !app.session;
+  const locked = useFeatureLocked();
   const areaId = d.areaId ?? viewer.area.id;
   const area = AREAS.find((a) => a.id === areaId) ?? viewer.area;
   const full = { ...d, areaId };
@@ -113,6 +115,17 @@ export default function NewPost() {
       setUpload({ state: 'failed', progress: 0, error: e instanceof Error ? e.message : 'Something went wrong.' });
     }
   };
+
+  if (locked && !needsSignIn) {
+    return (
+      <View style={{ flex: 1, backgroundColor: C.surface, paddingTop: insets.top }}>
+        <View style={styles.top}>
+          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Close" hitSlop={10}><Ionicons name="close" size={26} color={C.ink} /></Pressable>
+        </View>
+        <FeatureLock icon="images-outline" title="posting" blurb="Share a photo of what you’re working on or where you’ll be, and let people nearby join in." />
+      </View>
+    );
+  }
 
   if (needsSignIn) {
     return (
@@ -234,7 +247,7 @@ export default function NewPost() {
         {/* 7. Plain-language audience summary */}
         <Text style={styles.summary}>
           People browsing within about {d.radiusMi} mi of {area.name} may see this until {ends}{d.expiresH === 24 ? ' tomorrow' : ''}. Not everyone nearby will see it, and it won’t be added to your profile.
-          {app.backendEnabled ? '' : ' Demo: saved on this phone only.'}
+          {POSTS_SHARED ? '' : ' For now it’s saved on this phone only; members can’t see posts until Nearby opens.'}
         </Text>
         {!valid.ok ? <Text style={styles.reason}>{valid.reason}</Text> : null}
       </ScrollView>

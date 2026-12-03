@@ -5,9 +5,10 @@ import { ActivityIndicator, Linking, Modal, Pressable, RefreshControl, ScrollVie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EventImage } from '@/components/EventImage';
 import { MemberLock } from '@/components/MemberLock';
-import { RoundTable } from '@/components/RoundTable';
+import { RoundTable, SeatDots } from '@/components/RoundTable';
+import { FeatureLock, useFeatureLocked } from '@/components/FeatureLock';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { buildDemoCircles } from '@/data/circles';
+import { buildDemoCircles, circleTint } from '@/data/circles';
 import { TextTabs } from '@/components/TextTabs';
 import { Button, IconButton, Segmented } from '@/components/ui';
 import { EVENT_STYLE } from '@/data/eventVisuals';
@@ -62,6 +63,7 @@ export default function Events() {
   // Pages are plain text tabs; category, date range, distance and demo live in one Filters sheet.
   const insets = useSafeAreaInsets();
   const [circles] = useState(() => (DEMO_ALLOWED ? buildDemoCircles(Date.now()) : [])); // sample tables, demo builds only
+  const circlesLocked = useFeatureLocked();
   const [page, setPage] = useState<Page>('foryou');
   const [catSel, setCat] = useState<Cat>('all');
   const [whenSel, setWhen] = useState<When>('any');
@@ -161,7 +163,7 @@ export default function Events() {
             tabs={[
               { id: 'foryou', label: 'For you', count: upcoming },
               { id: 'week', label: 'This week', count: (all ?? []).filter((e) => e.end > app.now && e.start <= app.now + 7 * 864e5 && !eventHidden(e) && (e.isDemo || !locked)).length },
-              ...(DEMO_ALLOWED ? [{ id: 'circles' as const, label: 'Circles', count: circles.length }] : []),
+              { id: 'circles' as const, label: 'Circles', count: circles.length },
               { id: 'saved', label: 'Saved', count: app.savedEvents.length },
             ]}
             value={page}
@@ -191,28 +193,70 @@ export default function Events() {
 
       <MemberLock what="events" style={{ paddingHorizontal: S.lg }} />
 
-      {page === 'circles' ? (
+      {page === 'circles' && circlesLocked ? (
+        <FeatureLock icon="people-circle-outline" title="Circles" blurb="Small tables of 3 to 5 people around one topic, at a public place, like “First internship coffee · 2 seats open.”" />
+      ) : page === 'circles' ? (
         <View style={{ paddingHorizontal: S.lg }}>
           <Text style={styles.circlesIntro}>Small tables of 3 to 5 people around one topic, at a public place.</Text>
-          {circles.map((c, i) => {
-            const joined = (app.joinedCircles ?? []).includes(c.id);
-            const seated = [...c.members.map((m) => dataSource.getPerson(m)).filter((x) => !!x).map((x) => ({ name: x!.name, uri: x!.photo })), ...(joined ? [{ name: 'You', uri: app.profile.photoUri, you: true }] : [])];
-            const open = c.seats - seated.length;
-            return (
-              <Animated.View key={c.id} entering={FadeInDown.delay(i * 70).duration(320)}>
-                <Pressable onPress={() => router.push({ pathname: '/circle/[id]', params: { id: c.id } })} accessibilityRole="button" accessibilityLabel={`${c.topic}, ${open} seats open`} style={({ pressed }) => [styles.circleRow, i > 0 && styles.rowDivider, pressed && { opacity: 0.7 }]}>
-                  <RoundTable seats={c.seats} people={seated} size={104} animate={false} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                    <Text style={styles.rowTitle} numberOfLines={2}>{c.topic}</Text>
-                    <Text style={styles.meta} numberOfLines={1}>{shortDay(c.start)} {fmtTime(c.start)} · {venueById(c.venueId).area}</Text>
-                    <Text style={[styles.meta, { color: open > 0 ? C.accent : C.ink3, fontWeight: '600' }]}>
-                      {joined ? 'You have a seat' : open > 0 ? `${open} seat${open === 1 ? '' : 's'} open` : 'Full'} · Demo
-                    </Text>
-                  </View>
-                </Pressable>
-              </Animated.View>
-            );
-          })}
+          {!circles.length ? (
+            <View style={styles.empty}>
+              <Ionicons name="people-circle-outline" size={30} color={C.ink3} />
+              <Text style={T.h3}>No circles near you yet</Text>
+              <Text style={[T.small, { textAlign: 'center' }]}>Circles are opening soon. They’ll show up here as members start them.</Text>
+            </View>
+          ) : null}
+          {circles.length ? (
+            <View style={{ gap: S.lg }}>
+              {circles.map((c, i) => {
+                const joined = (app.joinedCircles ?? []).includes(c.id);
+                const seated = [...c.members.map((m) => dataSource.getPerson(m)).filter((x) => !!x).map((x) => ({ name: x!.name, uri: x!.photo })), ...(joined ? [{ name: 'You', uri: app.profile.photoUri, you: true }] : [])];
+                const open = c.seats - seated.length;
+                const t = circleTint(c.field);
+                const go = () => router.push({ pathname: '/circle/[id]', params: { id: c.id } });
+                const label = `${c.topic}, ${open > 0 ? `${open} seats open` : 'full'}`;
+                if (i === 0) {
+                  return (
+                    <Animated.View key={c.id} entering={FadeInDown.duration(340)}>
+                      <Pressable onPress={go} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.circleHero, { backgroundColor: t.table }, pressed && { transform: [{ scale: 0.98 }] }]}>
+                        <Text style={[styles.circleKicker, { color: t.tint }]}>NEXT UP · {shortDay(c.start).toUpperCase()} {fmtTime(c.start)}</Text>
+                        <RoundTable seats={c.seats} people={seated} size={210} live tint={t.tint} tableColor={C.surface} icon={t.icon} />
+                        <Text style={styles.circleHeroTitle}>{c.topic}</Text>
+                        <View style={styles.circleMeta}>
+                          <SeatDots seats={c.seats} taken={seated.length} tint={t.tint} />
+                          <Text style={[styles.meta, { color: t.tint, fontWeight: '700' }]}>{joined ? 'You’re in' : open > 0 ? `${open} open` : 'Full'}</Text>
+                          <Text style={styles.meta}>· {venueById(c.venueId).area}{c.isDemo ? ' · Demo' : ''}</Text>
+                        </View>
+                      </Pressable>
+                    </Animated.View>
+                  );
+                }
+                return null;
+              })}
+              <View style={styles.circleGrid}>
+                {circles.slice(1).map((c, i) => {
+                  const joined = (app.joinedCircles ?? []).includes(c.id);
+                  const seated = [...c.members.map((m) => dataSource.getPerson(m)).filter((x) => !!x).map((x) => ({ name: x!.name, uri: x!.photo })), ...(joined ? [{ name: 'You', uri: app.profile.photoUri, you: true }] : [])];
+                  const open = c.seats - seated.length;
+                  const t = circleTint(c.field);
+                  return (
+                    <Animated.View key={c.id} entering={FadeInDown.delay(120 + i * 70).duration(320)} style={styles.circleCell}>
+                      <Pressable onPress={() => router.push({ pathname: '/circle/[id]', params: { id: c.id } })} accessibilityRole="button" accessibilityLabel={`${c.topic}, ${open > 0 ? `${open} seats open` : 'full'}`} style={({ pressed }) => [styles.circleTile, pressed && { transform: [{ scale: 0.97 }] }]}>
+                        <View style={[styles.circleTileTop, { backgroundColor: t.table }]}>
+                          <RoundTable seats={c.seats} people={seated} size={118} animate={false} tint={t.tint} tableColor={C.surface} icon={t.icon} />
+                        </View>
+                        <Text style={styles.circleTileTitle} numberOfLines={2}>{c.topic}</Text>
+                        <View style={styles.circleMeta}>
+                          <SeatDots seats={c.seats} taken={seated.length} tint={t.tint} />
+                          <Text style={[styles.meta, { color: t.tint, fontWeight: '700' }]}>{joined ? 'In' : open > 0 ? `${open} open` : 'Full'}</Text>
+                        </View>
+                        <Text style={styles.meta} numberOfLines={1}>{shortDay(c.start)} {fmtTime(c.start)}</Text>
+                      </Pressable>
+                    </Animated.View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
         </View>
       ) : view === 'loading' ? (
         <ActivityIndicator color={C.accent} style={{ marginTop: S.xl }} accessibilityLabel="Loading events" />
@@ -239,7 +283,7 @@ export default function Events() {
                 : view === 'savedEmpty'
                   ? 'Tap the bookmark on any event to keep it here.'
                   : view === 'noLive'
-                    ? `No listed events within ${POOL_MI} mi of ${areaLabel}. You can search anywhere in the US, but listings come from a limited set of official public calendars, so many areas have none yet. Pull down to retry, or tell us a calendar to add.`
+                    ? `No listed events within ${POOL_MI} mi of ${areaLabel} yet. Pull down to retry.`
                     : 'Try a wider distance or another date.'}
           </Text>
           {view === 'noLive' ? (
@@ -393,12 +437,21 @@ function Row({ e, first }: { e: Ev; first?: boolean }) {
 
 const styles = StyleSheet.create({
   circlesIntro: { fontSize: 14, lineHeight: 20, color: C.ink3, marginBottom: S.sm },
+  circleHero: { alignItems: 'center', gap: S.sm, paddingVertical: S.xl, paddingHorizontal: S.lg, borderRadius: 28 },
+  circleKicker: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  circleHeroTitle: { fontFamily: F.display, fontSize: 24, lineHeight: 29, color: C.ink, textAlign: 'center' },
+  circleMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  circleGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: S.lg },
+  circleCell: { width: '48%' },
+  circleTile: { gap: 6 },
+  circleTileTop: { alignItems: 'center', justifyContent: 'center', paddingVertical: S.md, borderRadius: 22 },
+  circleTileTitle: { fontFamily: F.displaySemi, fontSize: 15, lineHeight: 20, color: C.ink },
   circleRow: { flexDirection: 'row', alignItems: 'center', gap: S.lg, paddingVertical: S.lg },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingHorizontal: S.lg, paddingTop: S.sm },
   filterBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   filterText: { fontSize: 14, fontWeight: '600', color: C.ink },
   status: { fontSize: 13, lineHeight: 18, color: C.ink3, paddingHorizontal: S.lg, marginTop: -S.sm },
-  scrim: { flex: 1, backgroundColor: 'rgba(27,26,33,0.35)' },
+  scrim: { flex: 1, backgroundColor: C.scrim },
   sheet: { backgroundColor: C.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: S.lg, gap: S.lg, maxHeight: '85%' },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sheetLabel: { fontSize: 13, fontWeight: '700', color: C.ink3, letterSpacing: 0.6, textTransform: 'uppercase' },
@@ -430,7 +483,7 @@ const styles = StyleSheet.create({
   thumbDate: { position: 'absolute', left: 4, bottom: 4 },
   dateTile: { width: 48, paddingVertical: 5, borderRadius: R.md, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg2, alignSelf: 'flex-start' },
   dateTileOnImage: { width: 38, paddingVertical: 2, borderRadius: R.sm, backgroundColor: C.surface },
-  dateMonth: { color: C.accent, fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+  dateMonth: { color: C.warm, fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
   dateNum: { fontFamily: F.display, color: C.ink, fontSize: 18, lineHeight: 22 },
   rowTitle: { fontFamily: F.displaySemi, fontSize: 16, lineHeight: 21, color: C.ink },
   meta: { fontSize: 13, lineHeight: 18, color: C.ink3, flexShrink: 1 },

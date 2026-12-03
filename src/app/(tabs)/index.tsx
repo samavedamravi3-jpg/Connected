@@ -35,7 +35,7 @@ import { ASK_H, CONTROLS_H, railFit } from '@/lib/mapRail';
 import { radarTopics, type RadarTopic } from '@/lib/radar';
 import { useLiveLocation, type Fix } from '@/lib/useLiveLocation';
 import { useApp } from '@/state/AppState';
-import { C, F, R, S, T, alpha, shadow } from '@/theme';
+import { C, F, IS_DARK, R, S, T, alpha, shadow } from '@/theme';
 import { warn } from '@/lib/log';
 
 /**
@@ -44,8 +44,8 @@ import { warn } from '@/lib/log';
  * recolored, so a soft neutral wash (the Polygon below) gives it the same feel there.
  * Map-only cartography tints (park, water, label greys) stay local; they are not UI tokens.
  */
-const MAP_BG = '#F0EFF3';
-const MAP_LABEL = '#8A8794';
+const MAP_BG = IS_DARK ? '#1A1820' : '#EEE9E1';
+const MAP_LABEL = IS_DARK ? '#8F889C' : '#857C72';
 const ANDROID_MAP_STYLE: MapStyleElement[] = [
   { elementType: 'geometry', stylers: [{ color: MAP_BG }] },
   { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
@@ -66,6 +66,22 @@ const ANDROID_MAP_STYLE: MapStyleElement[] = [
   { featureType: 'transit', stylers: [{ visibility: 'off' }] },
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#D3DDE6' }] },
   { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: MAP_LABEL }] },
+];
+/** Google Maps dark style for Android, in the app's plum-black tones. */
+const ANDROID_MAP_DARK: MapStyleElement[] = [
+  { elementType: 'geometry', stylers: [{ color: '#1E1B24' }] },
+  { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#9A93A8' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#16141B' }] },
+  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+  { featureType: 'poi.park', stylers: [{ visibility: 'on' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#1E2A22' }] },
+  { featureType: 'poi.park', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2C2834' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3A3445' }] },
+  { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#14202B' }] },
 ];
 const WASH = alpha(C.bg, Platform.OS === 'ios' ? 0.42 : 0.12);
 const ACCENT = (a: number) => alpha(C.accent, a); // map overlays
@@ -541,8 +557,8 @@ export default function MapScreen() {
             ? Platform.OS === 'ios' ? 'hybridFlyover' : 'hybrid'
             : Platform.OS === 'ios' ? (look === 'city3d' ? 'standard' : 'mutedStandard') : 'standard'
         }
-        customMapStyle={Platform.OS === 'android' && look !== 'satellite' ? ANDROID_MAP_STYLE : undefined}
-        userInterfaceStyle="light"
+        customMapStyle={Platform.OS === 'android' && look !== 'satellite' ? (IS_DARK ? ANDROID_MAP_DARK : ANDROID_MAP_STYLE) : undefined}
+        userInterfaceStyle={IS_DARK ? 'dark' : 'light'}
         showsPointsOfInterests={false}
         showsBuildings={look !== 'network'}
         showsTraffic={false}
@@ -1147,7 +1163,7 @@ const styles = StyleSheet.create({
   topic: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 9, paddingRight: 4, paddingVertical: 4, borderRadius: 999, backgroundColor: C.accent, maxWidth: 210, ...shadow },
   topicText: { color: C.white, fontSize: 12, fontWeight: '600', flexShrink: 1 },
   topicCount: { color: C.accent, backgroundColor: C.white, fontSize: 11, fontWeight: '700', minWidth: 18, textAlign: 'center', borderRadius: 9, overflow: 'hidden', paddingHorizontal: 4, paddingVertical: 1 },
-  radarScrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(27,26,33,0.3)' },
+  radarScrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.scrim },
   radarSheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: S.lg, paddingTop: S.sm, gap: S.md },
   radarHandle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.line2 },
   radarHead: { flexDirection: 'row', alignItems: 'center', gap: S.md },

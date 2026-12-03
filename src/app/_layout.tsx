@@ -1,13 +1,16 @@
+// Must be first: chooses light or dark before any screen builds its styles.
+import { BOOT_DARK, followSystemScheme } from '@/lib/themeBoot';
 import { BricolageGrotesque_600SemiBold, BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Intro } from '@/components/Intro';
+import { loadDemoPreview } from '@/lib/demoPreview';
 import { useNotificationRouting } from '@/lib/nearbyAlerts';
 import { AppProvider } from '@/state/AppState';
 import { C, F } from '@/theme';
@@ -26,12 +29,18 @@ export default function RootLayout() {
   const [introDone, setIntroDone] = useState(false);
   // Display face for headings. On error we carry on: unknown font families fall back to the system font.
   const [fontsLoaded, fontError] = useFonts({ BricolageGrotesque_600SemiBold, BricolageGrotesque_700Bold });
-  if (!fontsLoaded && !fontError) return null;
+  // The demo-preview choice decides what every screen shows, so it is read before the app mounts.
+  const [configReady, setConfigReady] = useState(false);
+  useEffect(() => {
+    loadDemoPreview().finally(() => setConfigReady(true));
+  }, []);
+  useEffect(() => followSystemScheme(), []);
+  if ((!fontsLoaded && !fontError) || !configReady) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
     <SafeAreaProvider>
       <AppProvider>
-        <StatusBar style={introDone ? 'dark' : 'light'} />
+        <StatusBar style={introDone && !BOOT_DARK ? 'dark' : 'light'} />
         <View style={{ flex: 1, backgroundColor: C.bg }}>
           <Stack
             screenOptions={{
@@ -51,6 +60,7 @@ export default function RootLayout() {
             <Stack.Screen name="chat/[id]" options={{ title: 'Conversation' }} />
             <Stack.Screen name="post/new" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
             <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
+            <Stack.Screen name="settings/[section]" options={{ title: '' }} />
             <Stack.Screen name="circle/[id]" options={{ title: '', headerShadowVisible: false }} />
             <Stack.Screen name="search" options={{ headerShown: false }} />
             <Stack.Screen name="auth" options={{ headerShown: false }} />

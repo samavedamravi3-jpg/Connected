@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEMO_INCOMING } from '@/data/demo';
-import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { DEMO_ALLOWED, DEMO_PREVIEW } from '@/lib/appConfig';
 import { AREA_KEY, PRIVATE_STORAGE_KEYS, STATE_KEY, shouldWipeLocal } from '@/lib/accountSwitch';
 import { dataSource, rememberPeople, setBackendUser, setShowDemo } from '@/data/source';
 import type { ConnectionRequest, Experience, IncomingRequest, LatLng, Message, OpenDoor, Prefs, Profile, RequestStatus } from '@/data/types';
@@ -308,6 +308,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // Production never carries demo state over from an older save or a development build.
           // Without a demo build, local requests, chats and circle seats can only be old simulations.
           ...(DEMO_ALLOWED ? {} : { showDemo: false, showDemoEvents: false, incoming: [], requests: [], messages: {}, joinedCircles: [] }),
+          // The on-phone demo preview shows everything: sample people, events, requests and circles.
+          ...(DEMO_PREVIEW ? { showDemo: true, showDemoEvents: true, incoming: saved.incoming?.length ? saved.incoming : DEMO_INCOMING } : {}),
         }));
       })
       .catch(() => {})
@@ -554,7 +556,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         profileSaved: profileSync.ready, discoverable: data.prefs.discoverable, sharingArea: data.prefs.shareMode === 'area', hasArea: !!here,
       }),
       refreshId,
-      memberLocked: backendEnabled && idStatus !== 'verified',
+      memberLocked: backendEnabled && !DEMO_PREVIEW && idStatus !== 'verified',
       profileReady: profileSync.ready,
       profileSaveIssue: profileSync.issue,
       // Same row and save path as the debounced sync above, just without the wait.

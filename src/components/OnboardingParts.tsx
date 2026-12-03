@@ -76,14 +76,14 @@ export function Label({ children, right }: { children: ReactNode; right?: ReactN
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', gap: S.md, padding: S.md, paddingRight: S.lg, borderRadius: R.lg, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface },
-  cardOn: { borderColor: C.accent, backgroundColor: C.accentSoft },
+  card: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingVertical: S.sm + 2, paddingHorizontal: S.sm, borderRadius: R.lg },
+  cardOn: { backgroundColor: C.accentSoft },
   // Unselected icons sit on neutral grey so purple only marks the chosen option.
   iconWrap: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.bg2, alignItems: 'center', justifyContent: 'center' },
   check: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: C.line2, alignItems: 'center', justifyContent: 'center' },
   checkOn: { backgroundColor: C.accent, borderColor: C.accent },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: S.sm },
-  tile: { width: '48.5%', minHeight: 112, alignItems: 'center', justifyContent: 'center', gap: S.sm, padding: S.md, borderRadius: R.lg, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface },
+  tile: { width: '48.5%', minHeight: 104, alignItems: 'center', justifyContent: 'center', gap: S.sm, padding: S.md, borderRadius: R.lg, backgroundColor: C.bg },
   stepIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
   section: { color: C.accent, fontWeight: '600', fontSize: 14 },
 });

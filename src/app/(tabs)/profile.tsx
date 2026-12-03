@@ -1,24 +1,27 @@
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
+import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { LegalLinks } from '@/components/Legal';
 import { Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
-import { Avatar, Button, Card, ChipGroup, KV, Note, Row, Section, Segmented, Tag } from '@/components/ui';
+import { Avatar, Button, Card, KV, Note, Row, Section, Segmented, Tag } from '@/components/ui';
+import { PreferencesView } from '@/components/PreferencesView';
 import { ProfileCover } from '@/components/ProfileCover';
 import { ResumeExperienceCard } from '@/components/ResumeExperienceCard';
 import { IdBadge, VerifiedBadge } from '@/components/VerifiedBadge';
-import { AVAILABILITY, MEET_MODES, audienceLabel, challengeLabel, dietLabel, fieldLabel, foodLabel, goalLabel, statusLabel, traitLabel, venueById } from '@/data/options';
+import { audienceLabel, fieldLabel, statusLabel, venueById } from '@/data/options';
 import { dataSource } from '@/data/source';
 import { notificationState, turnOnNearbyAlerts, type NotifState } from '@/lib/nearbyAlerts';
 import { COOLDOWN_OPTIONS_H, LOCATION_ROUNDING, POLICY_DEFAULTS, RADIUS_OPTIONS_MI } from '@/lib/nearbyPolicy';
-import type { AvailabilityId } from '@/data/types';
-import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { DEMO_ALLOWED, DEMO_PREVIEW } from '@/lib/appConfig';
+import { setDemoPreview } from '@/lib/demoPreview';
+import { BOOT_DARK, THEME_PREF, setThemePref, type ThemePref } from '@/lib/themeBoot';
 import { inviteMessage } from '@/lib/invite';
 import { doorState, fullName } from '@/lib/match';
 import { pickCoverPhoto, pickProfilePhoto, removeProfilePhoto } from '@/lib/photo';
 import { fmtWindow } from '@/lib/time';
 import { useApp } from '@/state/AppState';
-import { C, F, S, T } from '@/theme';
+import { C, F, R, S, T } from '@/theme';
 import type { IdStatus } from '@/lib/idStatus';
 
 // ID check (Stripe, government photo ID + selfie): required for real members. Separate from the email check above it.
@@ -33,7 +36,23 @@ const ID_TEXT: Record<IdStatus, string> = {
 };
 const ID_BUTTON: Record<IdStatus, string> = { unverified: 'Verify', started: 'Continue', pending: 'Status', rejected: 'Retry', canceled: 'Verify', test_verified: 'Details', verified: '' };
 
+export type ProfileSection = 'account' | 'profile' | 'preferences' | 'opendoor' | 'visibility' | 'appearance' | 'privacy';
+export const SECTION_TITLE: Record<ProfileSection, string> = {
+  account: 'Account & verification', profile: 'Profile & experience', preferences: 'Preferences', opendoor: 'Open Door',
+  visibility: 'Visibility & alerts', appearance: 'Appearance', privacy: 'Privacy & safety',
+};
+
 export default function ProfileTab() {
+  return <ProfileScreen />;
+}
+
+/**
+ * Profile is a hub: your header and a short list of rows. Each row opens its own page (settings/[section]),
+ * which renders just that part of this screen, so nothing is cramped onto one long scroll.
+ */
+export function ProfileScreen({ section }: { section?: ProfileSection }) {
+  const on = (id: ProfileSection) => section === id;
+  const reduced = useReducedMotion();
   const app = useApp();
   const { prefs, profile } = app;
   const active = app.doors.filter((d) => ['live', 'upcoming'].includes(doorState(d, app.now)));
@@ -73,11 +92,23 @@ export default function ProfileTab() {
         ])
       : changeCover();
 
-  const toggleAvail = (id: AvailabilityId) =>
-    app.setPrefs({ availability: prefs.availability.includes(id) ? prefs.availability.filter((x) => x !== id) : [...prefs.availability, id] });
+  type MenuItem = { id: string; title: string; sub: string; icon: ComponentProps<typeof Ionicons>['name']; color: string; tint: string; badge?: string; onPress?: () => void };
+  const idDone = app.idStatus === 'verified';
+  const menu: MenuItem[] = [
+    { id: 'preferences', title: 'Preferences', sub: [fieldLabel(prefs.field) === 'Not set' ? 'Field not set' : fieldLabel(prefs.field), `${prefs.goals.length} goals`, `${prefs.interests.length} interests`].join(' · '), icon: 'sparkles-outline', color: C.accent, tint: C.accentSoft },
+    { id: 'profile', title: 'Profile & experience', sub: [statusLabel(profile.status), profile.org].filter((x) => x && x !== 'Not set').join(' · ') || 'Add your role and experience', icon: 'person-outline', color: C.blue, tint: C.blueSoft, badge: app.profileSaveIssue ? '!' : undefined },
+    ...(app.backendEnabled && !DEMO_PREVIEW ? [{ id: 'account', title: 'Account & verification', sub: !app.session ? 'Create an account' : idDone ? 'ID verified' : 'ID check needed', icon: 'shield-checkmark-outline' as const, color: C.ok, tint: C.okSoft, badge: app.session && !idDone ? '1' : undefined }] : []),
+    { id: 'visibility', title: 'Visibility & alerts', sub: app.visibility.label, icon: 'eye-outline', color: C.warm, tint: C.warmSoft },
+    { id: 'opendoor', title: 'Open Door', sub: active.length ? `${active.length} open` : 'Offer a short chat at a public place', icon: 'enter-outline', color: C.accent, tint: C.accentSoft },
+    { id: 'appearance', title: 'Appearance', sub: { system: 'Auto', light: 'Light', dark: 'Dark' }[THEME_PREF], icon: BOOT_DARK ? 'moon-outline' : 'sunny-outline', color: C.ink2, tint: C.bg2 },
+    { id: 'privacy', title: 'Privacy & safety', sub: app.blocked.length ? `${app.blocked.length} blocked` : 'Data, blocking, policies', icon: 'lock-closed-outline', color: C.ink2, tint: C.bg2 },
+    { id: 'invite', title: 'Invite a friend', sub: 'Connected works best with people you know', icon: 'gift-outline', color: C.warm, tint: C.warmSoft, onPress: () => void Share.share({ message: inviteMessage() }) },
+  ];
+
 
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: S.lg, gap: S.xl, paddingBottom: S.xxl }}>
+      {!section ? (<>
       <View style={styles.header}>
         {/* Your cover photo behind your portrait, the same way other people see a profile. */}
         <ProfileCover uri={profile.coverUri} name={fullName(profile) || 'You'} height={140} style={styles.cover}>
@@ -120,7 +151,84 @@ export default function ProfileTab() {
         </View>
       </View>
 
-      {app.backendEnabled ? (
+      {DEMO_PREVIEW ? (
+        <View style={styles.previewBar} accessibilityRole="summary">
+          <Ionicons name="eye-outline" size={18} color={C.accent} />
+          <Text style={[T.small, { flex: 1, color: C.ink2 }]}>Demo preview: sample people, events, posts and circles. Nothing here is real.</Text>
+          <Pressable
+            onPress={() =>
+              Alert.alert('Exit the demo preview?', 'This clears the sample profile on this phone and goes back to the real app.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Exit preview', onPress: async () => { await app.reset(); await setDemoPreview(false); } },
+              ])
+            }
+            accessibilityRole="button"
+            hitSlop={8}
+          >
+            <Text style={[T.label, { color: C.accent }]}>Exit</Text>
+          </Pressable>
+        </View>
+      ) : !DEMO_ALLOWED ? (
+        <Pressable
+          onPress={() =>
+            Alert.alert('Preview the full demo?', 'Restarts with sample people, events, posts and circles. Nothing is real. Exit any time from Profile.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Preview', onPress: () => void setDemoPreview(true) },
+            ])
+          }
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.previewBar, pressed && { opacity: 0.7 }]}
+        >
+          <Ionicons name="eye-outline" size={18} color={C.accent} />
+          <Text style={[T.small, { flex: 1, color: C.ink2 }]}>See how every feature looks with sample content.</Text>
+          <Text style={[T.label, { color: C.accent }]}>Preview demo</Text>
+        </Pressable>
+      ) : null}
+      <View style={styles.menu}>
+        {menu.map((m, i) => (
+          <Animated.View key={m.id} entering={reduced ? undefined : FadeInDown.delay(i * 45).duration(280)}>
+            <Pressable
+              onPress={() => (m.onPress ? m.onPress() : router.push({ pathname: '/settings/[section]', params: { section: m.id } }))}
+              accessibilityRole="button"
+              accessibilityLabel={`${m.title}. ${m.sub}`}
+              style={({ pressed }) => [styles.menuRow, i > 0 && styles.menuDivider, pressed && { opacity: 0.6 }]}
+            >
+              <View style={[styles.menuIcon, { backgroundColor: m.tint }]}><Ionicons name={m.icon} size={20} color={m.color} /></View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.menuTitle}>{m.title}</Text>
+                <Text style={styles.menuSub} numberOfLines={1}>{m.sub}</Text>
+              </View>
+              {m.badge ? <View style={styles.menuBadge}><Text style={styles.menuBadgeText}>{m.badge}</Text></View> : null}
+              <Ionicons name={m.onPress ? 'share-outline' : 'chevron-forward'} size={18} color={C.ink3} />
+            </Pressable>
+          </Animated.View>
+        ))}
+      </View>
+      </>) : null}
+
+      {on('appearance') ? (
+        <View style={styles.themes}>
+          {([
+            { id: 'system', label: 'Auto', icon: 'phone-portrait-outline', hint: 'Follows your phone' },
+            { id: 'light', label: 'Light', icon: 'sunny-outline', hint: 'Warm paper tones' },
+            { id: 'dark', label: 'Dark', icon: 'moon-outline', hint: 'Easy at night' },
+          ] as const).map((t) => {
+            const sel = THEME_PREF === t.id;
+            return (
+              <Pressable key={t.id} onPress={() => t.id !== THEME_PREF && setThemePref(t.id as ThemePref)} accessibilityRole="radio" accessibilityState={{ selected: sel }} style={({ pressed }) => [styles.theme, sel && styles.themeOn, pressed && { transform: [{ scale: 0.97 }] }]}>
+                <View style={[styles.themeSwatch, { backgroundColor: t.id === 'dark' ? '#1C1921' : t.id === 'light' ? '#F3EFE8' : C.bg2 }]}>
+                  <Ionicons name={t.icon} size={26} color={t.id === 'dark' ? '#A98CFF' : t.id === 'light' ? '#5B35C9' : C.ink2} />
+                </View>
+                <Text style={[styles.themeLabel, sel && { color: C.accent }]}>{t.label}</Text>
+                <Text style={styles.themeHint}>{t.hint}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      {on('appearance') ? <Text style={[T.small, { textAlign: 'center' }]}>Connected restarts to apply it. Now using {BOOT_DARK ? 'dark' : 'light'}.</Text> : null}
+
+      {on('account') && app.backendEnabled && !DEMO_PREVIEW ? (
         <Section title="Account">
         <Card>
           {app.session ? (
@@ -196,6 +304,7 @@ export default function ProfileTab() {
         </Section>
       ) : null}
 
+      {on('profile') ? (<>
       <Section title="Profile" right={<Button label="Edit" variant="secondary" small onPress={() => router.push({ pathname: '/onboarding', params: { edit: 'profile' } })} />}>
         <View style={{ gap: S.sm }}>
           <KV k="Name" v={fullName(profile) || 'Not set'} />
@@ -215,39 +324,17 @@ export default function ProfileTab() {
         </View>
       </Section>
 
-      {!app.session ? (
+      </>) : null}
+
+      {on('account') && !app.session ? (
         <Note icon="flask-outline">{app.backendEnabled ? 'Local profile: it lives only on this phone and nobody can see it. Create an account under Account above. Your details here are kept.' : 'Local profile: this copy of Connected can’t create accounts. Your details stay on this phone; don’t delete the app.'}</Note>
       ) : null}
 
-      <ResumeExperienceCard />
+      {on('profile') ? <ResumeExperienceCard /> : null}
 
-      <Section title="When I’m usually free">
-        <ChipGroup options={AVAILABILITY} selected={prefs.availability} onToggle={toggleAvail} />
-      </Section>
+      {on('preferences') ? <PreferencesView /> : null}
 
-      <Section title="Preferences" right={<Button label="Edit" variant="secondary" small onPress={() => router.push({ pathname: '/onboarding', params: { edit: 'prefs' } })} />}>
-        <View style={{ gap: S.sm }}>
-          <KV k="Growing in" v={fieldLabel(prefs.field)} />
-          {prefs.fromField ? <KV k="Coming from" v={fieldLabel(prefs.fromField)} /> : null}
-          <KV k="In my way" v={prefs.challenges.map(challengeLabel).join('; ') || 'Not set'} />
-          <KV k="Click with" v={prefs.wantTraits.map(traitLabel).join(', ') || 'Anyone'} />
-          <KV k="Languages" v={prefs.languages.join(', ') || 'Not set'} />
-          <KV k="Food & drink" v={[...prefs.foods.map(foodLabel), ...prefs.diet.map(dietLabel)].join(', ') || 'Not set'} />
-          <KV k="Looking for" v={prefs.goals.map((g) => (g === 'other' && prefs.goalOther ? prefs.goalOther : goalLabel(g))).join(', ') || 'Not set'} />
-          <KV k="Interests" v={prefs.interests.join(', ') || 'Not set'} />
-          <KV k="Skills" v={prefs.skills.join(', ') || 'Not set'} />
-          <KV k="Meeting" v={`${MEET_MODES.find((m) => m.id === prefs.meetMode)?.label ?? 'Either'}, up to ${prefs.travelMi} mi`} />
-          <KV k="Here to" v={{ seeking: 'Find connections', offering: 'Offer help', both: 'Both' }[prefs.mode]} />
-          <KV k="Sharing" v={prefs.shareMode === 'area' ? 'Approximate area' : 'Public meeting place only'} />
-        </View>
-      </Section>
-
-      <Section title="Invite people">
-        <Card>
-          <Text style={T.small}>Connected works best with people you know. Invitees make their own account, accept the Terms and complete their own ID check.</Text>
-          <Button label="Invite a friend" icon="share-outline" variant="secondary" onPress={() => Share.share({ message: inviteMessage() })} />
-        </Card>
-      </Section>
+      {on('opendoor') ? (
       <Section title="Open Door" right={<Button label="Offer one" small icon="add-outline" onPress={() => router.push('/open-door')} />}>
         <Text style={T.muted}>Offer a short, in-person chat at a public place and time you choose. Only people you pick can see where.</Text>
         {active.map((d) => (
@@ -266,7 +353,9 @@ export default function ProfileTab() {
         ))}
         {past.length ? <Text style={T.small}>{past.length} past session{past.length > 1 ? 's' : ''} ended or expired automatically.</Text> : null}
       </Section>
+      ) : null}
 
+      {on('visibility') ? (
       <Section title="Visibility & alerts">
       <Card>
         <View style={styles.switchRow}>
@@ -288,7 +377,7 @@ export default function ProfileTab() {
         <View style={styles.switchRow}>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={T.label}>Nearby alerts</Text>
-            <Text style={T.small}>“You should connect” cards about real members in your field nearby who share an interest, skill or mentoring goal with you. Nothing is ever sent to them automatically.</Text>
+            <Text style={T.small}>Nearby members in your field who share something with you. Nothing is sent for you.</Text>
           </View>
           <Switch
             value={app.nearbyAlerts}
@@ -339,7 +428,9 @@ export default function ProfileTab() {
         ) : null}
       </Card>
       </Section>
+      ) : null}
 
+      {on('privacy') ? (<>
       <Section title="Privacy">
         <Note icon="lock-closed-outline">
           Location is used only while the app is open: to center your map and, if nearby alerts are on, to save your rough area (about 1 km) while the map is open. It’s never tracked in the background. Other people see an approximate area at most, never your position.
@@ -380,11 +471,28 @@ export default function ProfileTab() {
           ])
         }
       />
+      </>) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  menu: { marginTop: -S.sm },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: S.md, paddingVertical: S.md },
+  menuDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line2 },
+  menuIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  menuTitle: { fontSize: 16, fontWeight: '600', color: C.ink },
+  menuSub: { fontSize: 13, color: C.ink3, marginTop: 1 },
+  menuBadge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: C.warm, alignItems: 'center', justifyContent: 'center' },
+  menuBadgeText: { color: C.surface, fontSize: 11, fontWeight: '800' },
+  themes: { flexDirection: 'row', gap: S.sm },
+  theme: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: S.md, borderRadius: R.lg },
+  themeOn: { backgroundColor: C.accentSoft },
+  themeSwatch: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: C.line2, marginBottom: 4 },
+  themeLabel: { fontSize: 15, fontWeight: '700', color: C.ink },
+  themeHint: { fontSize: 11, color: C.ink3, textAlign: 'center' },
+  appearance: { flexDirection: 'row', alignItems: 'center', gap: S.md },
+  previewBar: { flexDirection: 'row', alignItems: 'center', gap: S.sm, paddingHorizontal: S.md, paddingVertical: S.sm, borderRadius: 12, backgroundColor: C.accentSoft },
   header: { gap: S.md },
   cover: { marginHorizontal: -S.lg, marginTop: -S.lg, justifyContent: 'flex-end', alignItems: 'flex-end', padding: S.md },
   coverBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: 999, backgroundColor: C.surface },

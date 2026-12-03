@@ -65,7 +65,7 @@ export function Button({ label, onPress, variant = 'primary', icon, disabled, lo
 const btn = {
   primary: StyleSheet.create({ box: { backgroundColor: C.accent }, pressed: { backgroundColor: C.accentPressed }, off: { backgroundColor: C.bg2 }, text: { color: C.white } }),
   blue: StyleSheet.create({ box: { backgroundColor: C.blue }, pressed: { opacity: 0.85 }, off: { backgroundColor: C.bg2 }, text: { color: C.white } }),
-  secondary: StyleSheet.create({ box: { backgroundColor: C.bg2 }, pressed: { backgroundColor: C.line }, off: {}, text: { color: C.ink } }),
+  secondary: StyleSheet.create({ box: { backgroundColor: 'transparent', borderWidth: StyleSheet.hairlineWidth * 2, borderColor: C.line2 }, pressed: { backgroundColor: C.bg2 }, off: {}, text: { color: C.accent } }),
   quiet: StyleSheet.create({ box: { backgroundColor: 'transparent', paddingHorizontal: S.sm }, pressed: { backgroundColor: C.bg2 }, off: {}, text: { color: C.ink2 } }),
   danger: StyleSheet.create({ box: { backgroundColor: 'transparent', paddingHorizontal: S.sm }, pressed: { backgroundColor: C.badSoft }, off: {}, text: { color: C.bad } }),
 };
@@ -161,10 +161,10 @@ export function Tag({ label, tone = 'neutral', icon }: { label: string; tone?: '
   const map = {
     neutral: [C.bg2, C.ink2], ok: [C.okSoft, C.ok], warn: [C.warnSoft, C.warn], bad: [C.badSoft, C.bad], accent: [C.accentSoft, C.accent], blue: [C.blueSoft, C.blue],
   } as const;
-  const [bg, fg] = map[tone];
+  const fg = map[tone][1];
   return (
-    <View style={[styles.tag, { backgroundColor: bg }]}>
-      {icon ? <Ionicons name={icon} size={13} color={fg} /> : null}
+    <View style={styles.tag}>
+      {icon ? <Ionicons name={icon} size={13} color={fg} /> : <View style={[styles.tagDot, { backgroundColor: tone === 'neutral' ? C.ink3 : fg }]} />}
       <Text style={{ color: fg, fontSize: 12, lineHeight: 16, fontWeight: '600' }} numberOfLines={1}>{label}</Text>
     </View>
   );
@@ -194,10 +194,10 @@ const NOTE = { neutral: [C.bg2, C.ink3], warn: [C.warnSoft, C.warn], accent: [C.
 
 /** Inline callout. `ok` / `bad` are the success and error states; `accent` is for brand highlights, not status. */
 export function Note({ children, tone = 'neutral', icon }: { children: ReactNode; tone?: keyof typeof NOTE; icon?: IconName }) {
-  const [bg, fg] = NOTE[tone];
+  const fg = NOTE[tone][1];
   return (
-    <View style={[styles.note, { backgroundColor: bg }]}>
-      {icon ? <Ionicons name={icon} size={18} color={fg} style={{ marginTop: 1 }} /> : null}
+    <View style={[styles.note, tone !== 'neutral' && { borderLeftColor: fg }]}>
+      {icon ? <Ionicons name={icon} size={18} color={tone === 'neutral' ? C.ink3 : fg} style={{ marginTop: 1 }} /> : null}
       <Text style={[T.small, { color: C.ink2, flex: 1, fontSize: 14, lineHeight: 20 }]}>{children}</Text>
     </View>
   );
@@ -241,17 +241,18 @@ const styles = StyleSheet.create({
   segOn: { backgroundColor: C.surface, shadowColor: C.ink, shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   segText: { fontSize: 14, color: C.ink2 },
   segTextWrap: { alignSelf: 'stretch', textAlign: 'center' },
-  choice: { flexDirection: 'row', gap: S.md, alignItems: 'center', padding: S.lg, borderRadius: R.md, borderWidth: 1, borderColor: C.line2, backgroundColor: C.surface },
+  choice: { flexDirection: 'row', gap: S.md, alignItems: 'center', paddingVertical: S.md, paddingHorizontal: S.md, borderRadius: R.md },
   choiceOn: { borderColor: C.accent, backgroundColor: C.accentSoft },
   mark: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: C.ink3, alignItems: 'center', justifyContent: 'center' },
   markDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: C.accent },
-  tag: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 3, borderRadius: R.sm, alignSelf: 'flex-start' },
+  tag: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 2, alignSelf: 'flex-start' },
+  tagDot: { width: 6, height: 6, borderRadius: 3 },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: S.md },
   // Flat: content separated by space and a hairline, not boxed.
   card: { gap: S.md, paddingVertical: S.sm },
   dip: { transform: [{ scale: 0.97 }] },
   link: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   linkText: { fontSize: 15, fontWeight: '600' },
-  note: { flexDirection: 'row', gap: S.sm, padding: S.md, borderRadius: R.md },
+  note: { flexDirection: 'row', gap: S.sm, paddingVertical: 2, paddingLeft: S.md, borderLeftWidth: 2, borderLeftColor: C.line2 },
   iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surface },
 });

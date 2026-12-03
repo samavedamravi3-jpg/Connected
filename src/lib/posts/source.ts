@@ -29,7 +29,9 @@ export interface PostsSource {
 }
 
 const started = Date.now();
-const demo: NearbyPost[] = DEMO_ALLOWED ? buildDemoPosts(started) : []; // sample people and places never ship in preview or production
+let demoCache: NearbyPost[] | null = null;
+/** Sample posts only in demo builds or the on-phone demo preview; never in real builds. */
+const demo = (): NearbyPost[] => (DEMO_ALLOWED ? (demoCache ??= buildDemoPosts(started)) : []);
 
 /** Re-encodes the photo: strips EXIF (camera details and GPS), caps the size, keeps proportions. */
 async function prepareImage(uri: string): Promise<{ uri: string; width: number; height: number }> {
@@ -50,10 +52,10 @@ async function prepareImage(uri: string): Promise<{ uri: string; width: number; 
 export const mockSource: PostsSource = {
   async list(viewer, now) {
     const { mine, hidden } = getPosts();
-    return [...mine, ...demo].filter((p) => !hidden.includes(p.id) && isDiscoverable(p, viewer, now)).sort((a, b) => b.createdAt - a.createdAt);
+    return [...mine, ...demo()].filter((p) => !hidden.includes(p.id) && isDiscoverable(p, viewer, now)).sort((a, b) => b.createdAt - a.createdAt);
   },
   async get(id) {
-    const p = getPosts().mine.find((x) => x.id === id) ?? demo.find((x) => x.id === id);
+    const p = getPosts().mine.find((x) => x.id === id) ?? demo().find((x) => x.id === id);
     return p && !p.deleted ? p : null;
   },
   async publish(draft, author, area, onProgress) {
@@ -88,3 +90,6 @@ export const mockSource: PostsSource = {
 };
 
 export const postsSource: PostsSource = mockSource;
+
+/** False until a posts backend exists: your posts are saved on this phone and members can't see them yet. */
+export const POSTS_SHARED = false;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { C, alpha } from '../../theme';
+import { C, DARK, LIGHT, alpha } from '../../theme';
 import { HOTSPOT_LEVELS } from '../../data/hotspots';
 
 const lum = (hex: string) => {
@@ -49,4 +49,15 @@ test('hotspot colors stay off the purple accent and remain visible as icons (3:1
 
 test('alpha() converts a token to rgba', () => {
   assert.equal(alpha(C.accent, 0.5), 'rgba(91,53,201,0.5)');
+});
+
+test('the dark palette meets the same contrast bar as light', () => {
+  const pairs: [string, keyof typeof DARK, keyof typeof DARK][] = [
+    ['on-accent text', 'white', 'accent'], ['accent on surface', 'accent', 'surface'], ['accent on bg', 'accent', 'bg'],
+    ['accent on accentSoft', 'accent', 'accentSoft'], ['ink on bg', 'ink', 'bg'], ['ink2 on bg2', 'ink2', 'bg2'],
+    ['ink3 on bg', 'ink3', 'bg'], ['ink3 on bg2', 'ink3', 'bg2'], ['ink3 on surface', 'ink3', 'surface'],
+    ['ok on okSoft', 'ok', 'okSoft'], ['warn on warnSoft', 'warn', 'warnSoft'], ['bad on badSoft', 'bad', 'badSoft'],
+    ['blue on blueSoft', 'blue', 'blueSoft'], ['warm on surface', 'warm', 'surface'], ['warm on warmSoft', 'warm', 'warmSoft'],
+  ];
+  for (const P of [LIGHT, DARK]) for (const [name, fg, bg] of pairs) assert.ok(contrast(P[fg], P[bg]) >= 4.5, `${name}: ${contrast(P[fg], P[bg]).toFixed(2)}`);
 });

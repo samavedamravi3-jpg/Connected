@@ -91,7 +91,7 @@ export function RespondSheet({ post, rel, onClose }: { post: NearbyPost | null; 
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: 'rgba(27,26,33,0.3)' },
+  scrim: { flex: 1, backgroundColor: C.scrim },
   sheet: { backgroundColor: C.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: S.lg, gap: S.md },
   handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.line2 },
   title: { fontFamily: F.display, fontSize: 22, color: C.ink },
