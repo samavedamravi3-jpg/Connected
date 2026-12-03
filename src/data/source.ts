@@ -3,7 +3,7 @@
  * It combines real people from the Supabase backend (when signed in) with the built-in demo
  * profiles (unless demo people are turned off in Profile).
  */
-import { fetchNearby, fetchPeopleByIds, fetchVisible } from '@/lib/backend';
+import { fetchNearby, fetchPeopleByIds, fetchVisible, searchMembers } from '@/lib/backend';
 import { distanceMi } from '@/lib/geo';
 import { fetchLiveEvents, getLiveEvent, type Where } from '@/lib/liveEvents';
 import { buildDemoEvents, buildDemoPeople } from './demo';
@@ -18,9 +18,12 @@ export type SearchHit = { person: Person; score: number; matched: string[] };
 export interface DataSource {
   /** People who opted in to nearby discovery, within `radiusMi` of `center`. */
   listNearbyPeople(center: LatLng, radiusMi: number): Promise<NearbyPerson[]>;
-  /** Free-text search over opted-in people: name, role, company, field, skills, interests, languages, area, bio. */
-  searchPeople(query: string): Promise<SearchHit[]>;
-  /** Everyone opted in (used by the assistant to recommend people). */
+  /**
+   * Free-text search. Name, organization and area reach every member you may see, a page at a time (`offset`); role,
+   * skills, interests, languages and bio cover the first 300. Throws when members can't be loaded.
+   */
+  searchPeople(query: string, offset?: number): Promise<{ hits: SearchHit[]; more: boolean }>;
+  /** Members the assistant may recommend (up to 300). Throws when they can't be loaded. */
   listPeople(): Promise<Person[]>;
   /** A person already loaded (demo or cached real person). */
   getPerson(id: string): Person | undefined;
@@ -110,7 +113,7 @@ function fieldsFor(p: Person): { label: string; text: string; weight: number }[]
 }
 
 function search(query: string, people: Person[]): SearchHit[] {
-  const terms = query.toLowerCase().split(/[\s,]+/).map((t) => t.trim()).filter((t) => t.length > 1);
+  const terms = query.toLowerCase().split(/[\s,]+/).map((t) => t.replace(/^[^\p{L}\p{N}]+|[?!.,;:()"']+$/gu, '')).filter((t) => t.length > 1);
   if (!terms.length) return [];
   const hits: SearchHit[] = [];
   for (const p of people) {
@@ -144,13 +147,21 @@ export const dataSource: DataSource = {
       .filter((p) => p.distanceMi <= radiusMi)
       .sort((a, b) => a.distanceMi - b.distanceMi);
   },
-  async searchPeople(query) {
-    const real = await remote(() => fetchVisible(myId!), [] as Person[]);
-    rememberPeople(real);
-    return search(query, [...real, ...demos()]);
+  async searchPeople(query, offset = 0) {
+    const me = myId;
+    // shortcut: role/skill/interest matches come from the first 300 members only; move to a server search when membership nears that.
+    const [byName, others] = myId
+      ? await Promise.all([searchMembers(myId, query, offset), offset ? [] : fetchVisible(myId)])
+      : [{ people: [] as Person[], more: false }, [] as Person[]];
+    const pool = [...new Map([...others, ...byName.people].map((p) => [p.id, p])).values()];
+    if (me !== myId) throw new Error('account changed'); // never cache or show another account's answer
+    rememberPeople(pool);
+    return { hits: search(query, [...pool, ...(offset ? [] : demos())]), more: byName.more };
   },
   async listPeople() {
-    const real = await remote(() => fetchVisible(myId!), [] as Person[]);
+    const me = myId;
+    const real = me ? await fetchVisible(me) : [];
+    if (me !== myId) throw new Error('account changed');
     rememberPeople(real);
     return [...real, ...demos()];
   },

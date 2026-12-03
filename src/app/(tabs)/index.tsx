@@ -21,6 +21,7 @@ import { GOALS, fieldLabel } from '@/data/options';
 import { PlacePicker } from '@/components/PlacePicker';
 import { US_FRAME } from '@/data/usPlaces';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
+import { noPeople, peopleAccess } from '@/lib/discovery';
 import { clearSimulatedMatches, dataSource, remoteFailed, simulateNearbyMatch } from '@/data/source';
 import type { CommunityEvent, LatLng, NearbyPerson } from '@/data/types';
 import { activeFilterCount, defaultFilters, isFreeToday, withinRange, type Filters } from '@/lib/filters';
@@ -131,7 +132,8 @@ export default function MapScreen() {
   const [region, setRegion] = useState<MapRegion | null>(null);
   const [chipEdge, setChipEdge] = useState({ start: true, end: false });
   const [tab, setTab] = useState<Tab>('best');
-  const [showHotspots, setShowHotspots] = useState(true);
+  // Hub levels are sample estimates, so the live experience starts with them off (Layers still has the switch).
+  const [showHotspots, setShowHotspots] = useState(DEMO_ALLOWED);
   const [hotspotId, setHotspotId] = useState<string | null>(null);
   const [settledPinsKey, setSettledPinsKey] = useState('');
   const [realOnly, setRealOnly] = useState(false);
@@ -373,11 +375,13 @@ export default function MapScreen() {
   }, [people, selected, lonePeople]);
 
   // Visibility: one persistent, honest status on the map. "Visible in <area>" or "Hidden", and pause from here.
-  const visible = !!app.session && prefs.discoverable && prefs.shareMode === 'area';
+  const vis = app.visibility;
+  const visible = vis.onMap;
   const visibleArea = shortPlace(loc.place ?? (app.here && !app.here.isGps ? app.here.label : '') ?? '') || 'your area';
   const visibilityMenu = () => {
     if (!app.session) {
-      return Alert.alert('You’re hidden', 'Guests never appear on the map. Sign in to choose whether people nearby can see your rough area.', [
+      if (!app.backendEnabled) return Alert.alert(vis.label, vis.why);
+      return Alert.alert(vis.label, vis.why, [
         { text: 'Not now', style: 'cancel' },
         { text: 'Sign in', onPress: () => router.push('/auth') },
       ]);
@@ -387,6 +391,10 @@ export default function MapScreen() {
         { text: 'Keep visible', style: 'cancel' },
         { text: 'Pause visibility', style: 'destructive', onPress: () => app.setPrefs({ discoverable: false }) },
       ]);
+    }
+    // Switches already on: something else is in the way, so say what instead of offering to flip them again.
+    if (prefs.discoverable && prefs.shareMode === 'area') {
+      return Alert.alert(vis.label, vis.why, app.idStatus === 'verified' || !app.profileReady ? [{ text: 'OK' }] : [{ text: 'Not now', style: 'cancel' }, { text: 'Verify your ID', onPress: () => router.push('/verify-id') }]);
     }
     Alert.alert('You’re hidden', 'Nobody nearby can see you right now. You can still browse and send requests.', [
       { text: 'Stay hidden', style: 'cancel' },
@@ -449,6 +457,7 @@ export default function MapScreen() {
     `Within ${filters.distanceMi} mi`,
   ].filter(Boolean);
   const demoAvail = pool.some((p) => p.isDemo);
+  const access = peopleAccess({ signedIn: !!app.session, onboarded: app.onboarded, verified: app.idStatus === 'verified' });
 
   const selectHotspot = (h: Hotspot) => {
     setSelectedId(null);
@@ -740,12 +749,12 @@ export default function MapScreen() {
             <Pressable
               onPress={visibilityMenu}
               accessibilityRole="button"
-              accessibilityLabel={visible ? `Visible in ${visibleArea}. Change visibility` : 'Hidden. Change visibility'}
+              accessibilityLabel={visible ? `Visible in ${visibleArea}. Change visibility` : `${vis.label}. ${vis.why} Change visibility`}
               hitSlop={4}
               style={({ pressed }) => [styles.visPill, visible && styles.visPillOn, pressed && { opacity: 0.85 }]}
             >
               <View style={[styles.visDot, { backgroundColor: visible ? C.ok : C.ink3 }]} />
-              <Text style={[styles.visText, visible && { color: C.ok }]} numberOfLines={1}>{visible ? `Visible in ${visibleArea}` : 'Hidden'}</Text>
+              <Text style={[styles.visText, visible && { color: C.ok }]} numberOfLines={1}>{visible ? `Visible in ${visibleArea}` : vis.label}</Text>
             </Pressable>
             <Chip label="Radar" icon="radio-outline" selected={radarOn} onPress={() => { setRadarOn((v) => !v); setRadarTopic(null); }} />
             {prefs.field ? (
@@ -755,7 +764,7 @@ export default function MapScreen() {
                 onPress={() => setFilters((f) => ({ ...f, fields: f.fields.length === 1 && f.fields[0] === prefs.field ? [] : [prefs.field!] }))}
               />
             ) : null}
-            <Chip label={`Real people${realCount ? ` (${realCount})` : ''}`} selected={realOnly} onPress={() => setRealOnly((v) => !v)} />
+            {DEMO_ALLOWED ? <Chip label={`Real people${realCount ? ` (${realCount})` : ''}`} selected={realOnly} onPress={() => setRealOnly((v) => !v)} /> : null}
             <Chip label={`Events${showEvents && mapEvents.length ? ` (${mapEvents.length})` : ''}`} selected={showEvents} onPress={() => setShowEvents((v) => !v)} />
             <Chip label="Free today" selected={filters.availability === 'today'} onPress={() => setFilters((f) => ({ ...f, availability: f.availability === 'today' ? 'any' : 'today' }))} />
             {GOALS.filter((g) => ['mentorship', 'advice', 'peers', 'collab'].includes(g.id)).map((g) => (
@@ -958,7 +967,7 @@ export default function MapScreen() {
             }
             ListFooterComponent={
               selected || hotspot || !listed.length ? undefined : (
-                <Text style={[T.small, { textAlign: 'center', paddingVertical: S.md, paddingHorizontal: S.lg }]}>Shown at their neighborhood, never a live location · demo profiles are marked</Text>
+                <Text style={[T.small, { textAlign: 'center', paddingVertical: S.md, paddingHorizontal: S.lg }]}>Shown at their neighborhood, never a live location{DEMO_ALLOWED ? ' · demo profiles are marked' : ''}</Text>
               )
             }
             renderItem={({ item: p }) => {
@@ -1003,8 +1012,8 @@ export default function MapScreen() {
             </View>
           ) : !people.length && tab !== 'doors' ? (
             <View style={styles.emptyCard} accessibilityLiveRegion="polite">
-              <Text style={styles.emptyTitle}>{loadFailed ? 'Couldn’t load people' : realOnly ? 'No real members match yet' : 'No one matches here yet'}</Text>
-              {loadFailed ? <Text style={T.small}>We couldn’t reach Connected, so this list may be missing people. Check your connection; it retries on its own.</Text> : null}
+              <Text style={styles.emptyTitle}>{loadFailed || access !== 'ok' ? noPeople(access, loadFailed).title : realOnly ? 'No real members match yet' : 'No one matches here yet'}</Text>
+              {loadFailed ? <Text style={T.small}>We couldn’t reach Connected, so this list may be missing people. Check your connection; it retries on its own.</Text> : access !== 'ok' ? <Text style={T.small}>{noPeople(access, false).detail}</Text> : null}
               <Text style={T.small}>Active: {restrictions.join(' · ')}</Text>
               <Text style={T.small}>{realOnly && demoAvail ? 'Demo profiles are hidden. They are sample people, not real members.' : 'Try fewer filters or a wider distance.'}</Text>
               <View style={styles.emptyActions}>

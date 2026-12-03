@@ -104,6 +104,24 @@ begin
     where s.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
       and p.proname not in ('alert_candidates','events_rate','has_connection','hidden_event_ids','is_blocked','is_participant','is_real_member','my_profile','nearby_profiles_rate','record_consent','set_my_area','set_nearby_alert_prefs');
   if names is not null then raise exception 'sec: unexpected client-callable security-definer functions: %', names; end if;
+  ---------------- blocking stops contact, including in a chat that was already accepted
+  insert into public.blocks (blocker, blocked) values (A::uuid, B::uuid);
+  perform pg_temp.as_user(B);
+  if pg_temp.rows_or_err(format('insert into public.messages (request_id, sender, body) values (%L, %L, %L)', '00000000-0000-4000-8000-0000000000a1', B, 'still there?')) <> -1 then raise exception 'sec: blocked B kept messaging A'; end if;
+  perform pg_temp.as_user(A);
+  if pg_temp.rows_or_err(format('insert into public.messages (request_id, sender, body) values (%L, %L, %L)', '00000000-0000-4000-8000-0000000000a1', A, 'one more')) <> -1 then raise exception 'sec: A messaged someone they blocked'; end if;
+  reset role;
+  delete from public.blocks where blocker = A::uuid and blocked = B::uuid;
+  perform pg_temp.as_user(B);
+  if pg_temp.rows_or_err(format('insert into public.messages (request_id, sender, body) values (%L, %L, %L)', '00000000-0000-4000-8000-0000000000a1', B, 'hello again')) <> 1 then raise exception 'sec: B cannot message after unblock'; end if;
+  -- a pending request cannot be accepted across a block (C asked B, then C blocked B)
+  reset role;
+  insert into public.blocks (blocker, blocked) values (C::uuid, B::uuid);
+  perform pg_temp.as_user(B);
+  if pg_temp.rows_or_err('update public.connection_requests set status = ''accepted'' where id = ''00000000-0000-4000-8000-0000000000a2''') <> -1 then raise exception 'sec: B accepted a request across a block'; end if;
+  if pg_temp.rows_or_err('update public.connection_requests set status = ''declined'' where id = ''00000000-0000-4000-8000-0000000000a2''') <> 1 then raise exception 'sec: B cannot decline across a block'; end if;
+  reset role;
+
   raise notice 'security: all checks passed';
 end $$;
 rollback;

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar, Button, Chip, ChipGroup, Choice, KV, Note, Segmented } from '@/components/ui';
 import { AUDIENCES, VENUES, audienceLabel, fieldLabel, statusLabel, venueById } from '@/data/options';
@@ -123,65 +123,63 @@ export default function OpenDoorScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.xl, paddingBottom: insets.bottom + S.xxl }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1, backgroundColor: C.bg }} automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: S.lg, gap: S.xl, paddingBottom: insets.bottom + S.xxl }} keyboardShouldPersistTaps="handled">
+      <View style={{ gap: S.sm }}>
+        <Text style={T.title} accessibilityRole="header">{existing ? 'Edit your Open Door' : 'Offer a short conversation'}</Text>
+        <Text style={T.muted}>Pick a public place and a window when you’re free. People who match can ask for a quick chat, and you decide each one.</Text>
+      </View>
+
+      <Block label="Where">
         <View style={{ gap: S.sm }}>
-          <Text style={T.title} accessibilityRole="header">{existing ? 'Edit your Open Door' : 'Offer a short conversation'}</Text>
-          <Text style={T.muted}>Pick a public place and a window when you’re free. People who match can ask for a quick chat, and you decide each one.</Text>
+          {VENUES.map((v) => (
+            <Choice key={v.id} title={v.name} hint={`${v.area} · ${v.detail}`} selected={venueId === v.id} onPress={() => setVenueId(v.id)} />
+          ))}
         </View>
+      </Block>
 
-        <Block label="Where">
-          <View style={{ gap: S.sm }}>
-            {VENUES.map((v) => (
-              <Choice key={v.id} title={v.name} hint={`${v.area} · ${v.detail}`} selected={venueId === v.id} onPress={() => setVenueId(v.id)} />
-            ))}
-          </View>
-        </Block>
+      <Block label="Day">
+        <Segmented label="Day" options={[{ id: 'today' as const, label: 'Today' }, { id: 'tomorrow' as const, label: 'Tomorrow' }]} value={day} onChange={(d) => { setDay(d); setStart(startSlots(d)[0] ?? 0); }} />
+      </Block>
 
-        <Block label="Day">
-          <Segmented label="Day" options={[{ id: 'today' as const, label: 'Today' }, { id: 'tomorrow' as const, label: 'Tomorrow' }]} value={day} onChange={(d) => { setDay(d); setStart(startSlots(d)[0] ?? 0); }} />
-        </Block>
-
-        <Block label="Starting at">
-          {slots.length ? (
-            <View style={styles.chips}>
-              {slots.map((t) => <Chip key={t} label={fmtTime(t)} selected={t === effectiveStart} onPress={() => setStart(t)} />)}
-            </View>
-          ) : (
-            <Text style={T.small}>No start times left today. Choose tomorrow.</Text>
-          )}
-        </Block>
-
-        <Block label="For how long">
-          <Segmented label="Window" options={[1, 2, 3].map((h) => ({ id: h, label: `${h} hr` }))} value={hours} onChange={setHours} />
-          {slots.length ? <Text style={T.small}>Until {fmtTime(end)}</Text> : null}
-        </Block>
-
-        <Block label="Time per person">
-          <Segmented label="Time per person" options={[10, 15, 20, 30].map((m) => ({ id: m, label: `${m} min` }))} value={lengthMin} onChange={setLengthMin} />
-        </Block>
-
-        <Block label="Topics you can talk about">
+      <Block label="Starting at">
+        {slots.length ? (
           <View style={styles.chips}>
-            {topicOptions.map((t) => (
-              <Chip key={t} label={t} selected={topics.includes(t)} onPress={() => setTopics(topics.includes(t) ? topics.filter((x) => x !== t) : [...topics, t])} />
-            ))}
+            {slots.map((t) => <Chip key={t} label={fmtTime(t)} selected={t === effectiveStart} onPress={() => setStart(t)} />)}
           </View>
-          <View style={{ flexDirection: 'row', gap: S.sm }}>
-            <TextInput value={custom} onChangeText={setCustom} placeholder="Add your own topic" placeholderTextColor={C.ink3} style={styles.input} accessibilityLabel="Add your own topic" />
-            <Button label="Add" variant="secondary" small onPress={() => { const t = custom.trim(); if (t && !allowedNow('That topic', t)) return; if (t && !topics.includes(t)) setTopics([...topics, t]); setCustom(''); }} />
-          </View>
-        </Block>
+        ) : (
+          <Text style={T.small}>No start times left today. Choose tomorrow.</Text>
+        )}
+      </Block>
 
-        <Block label="Who can see where you'll be">
-          <ChipGroup options={AUDIENCES} selected={audience} onToggle={toggleAudience} />
-          <Text style={T.small}>Only these people see the venue and time.</Text>
-        </Block>
+      <Block label="For how long">
+        <Segmented label="Window" options={[1, 2, 3].map((h) => ({ id: h, label: `${h} hr` }))} value={hours} onChange={setHours} />
+        {slots.length ? <Text style={T.small}>Until {fmtTime(end)}</Text> : null}
+      </Block>
 
-        {err ? <Text style={styles.err} accessibilityRole="alert">{err}</Text> : null}
-        <Button label="Review what will be shared" onPress={goReview} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      <Block label="Time per person">
+        <Segmented label="Time per person" options={[10, 15, 20, 30].map((m) => ({ id: m, label: `${m} min` }))} value={lengthMin} onChange={setLengthMin} />
+      </Block>
+
+      <Block label="Topics you can talk about">
+        <View style={styles.chips}>
+          {topicOptions.map((t) => (
+            <Chip key={t} label={t} selected={topics.includes(t)} onPress={() => setTopics(topics.includes(t) ? topics.filter((x) => x !== t) : [...topics, t])} />
+          ))}
+        </View>
+        <View style={{ flexDirection: 'row', gap: S.sm }}>
+          <TextInput value={custom} onChangeText={setCustom} placeholder="Add your own topic" placeholderTextColor={C.ink3} style={styles.input} accessibilityLabel="Add your own topic" />
+          <Button label="Add" variant="secondary" small onPress={() => { const t = custom.trim(); if (t && !allowedNow('That topic', t)) return; if (t && !topics.includes(t)) setTopics([...topics, t]); setCustom(''); }} />
+        </View>
+      </Block>
+
+      <Block label="Who can see where you'll be">
+        <ChipGroup options={AUDIENCES} selected={audience} onToggle={toggleAudience} />
+        <Text style={T.small}>Only these people see the venue and time.</Text>
+      </Block>
+
+      {err ? <Text style={styles.err} accessibilityRole="alert">{err}</Text> : null}
+      <Button label="Review what will be shared" onPress={goReview} />
+    </ScrollView>
   );
 }
 

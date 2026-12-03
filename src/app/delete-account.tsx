@@ -48,7 +48,7 @@ export default function DeleteAccount() {
   return (
     <>
       <Stack.Screen options={{ title: 'Delete my account' }} />
-      <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: S.lg, paddingBottom: insets.bottom + S.xxl, gap: S.lg }} keyboardShouldPersistTaps="handled">
+      <ScrollView automaticallyAdjustKeyboardInsets style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: S.lg, paddingBottom: insets.bottom + S.xxl, gap: S.lg }} keyboardShouldPersistTaps="handled">
         <Text style={T.title} accessibilityRole="header">Delete your account</Text>
         <Text style={T.body}>This is permanent and can’t be undone. We will delete:</Text>
         <View style={{ gap: S.xs }}>

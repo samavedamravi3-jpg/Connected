@@ -7,6 +7,7 @@ import type {
   AvailabilityId, ChallengeId, DietId, Experience, FieldId, FoodId, GoalId, LatLng, MeetMode, Mode, Person, Prefs, Profile, RequestStatus, ShareMode, StatusId, TraitId,
 } from '@/data/types';
 import { AVATAR_BUCKET, SIGN_TTL_S, avatarPaths, isFresh, photoFields, toSigned, type Signed } from './avatar';
+import { nameTerms } from './discovery';
 import { cleanExperience } from './experience';
 import { cleanPrefLists } from './lists';
 import { parseRecs, type NearbyRec } from './nearbyPolicy';
@@ -18,6 +19,8 @@ import { warn } from './log';
 
 export type ProfileRow = {
   id: string;
+  /** Only on your own row (my_profile()): moderation has hidden you from others. */
+  hidden?: boolean;
   first_name: string;
   last_name: string;
   status: StatusId | null;
@@ -117,7 +120,7 @@ export function rowToPerson(r: ProfileRow): Person {
 
 type AreaCols = 'area_name' | 'area_lat' | 'area_lng';
 /** Your row to save. The area columns are left out when there's no fresh position yet, so the saved area is kept. */
-export type MyRow = Omit<ProfileRow, AreaCols | 'verified' | 'verified_at' | 'verified_kind' | 'id_verified' | 'id_verified_at'> & Partial<Pick<ProfileRow, AreaCols>>;
+export type MyRow = Omit<ProfileRow, 'hidden' | AreaCols | 'verified' | 'verified_at' | 'verified_kind' | 'id_verified' | 'id_verified_at'> & Partial<Pick<ProfileRow, AreaCols>>;
 
 export function myRow(userId: string, profile: Profile, prefs: Prefs, here: { coord: LatLng; label: string } | null): MyRow {
   prefs = cleanPrefLists(prefs);
@@ -229,9 +232,26 @@ export async function fetchNearby(center: LatLng, radiusMi: number): Promise<Per
 
 /** Everyone you're allowed to see (for search and the assistant). RLS filters the rows. */
 export async function fetchVisible(myId: string): Promise<Person[]> {
-  const { data, error } = await db().from('profiles').select(PUBLIC_PROFILE_COLUMNS).neq('id', myId).eq('discoverable', true).limit(300);
+  const { data, error } = await db().from('profiles').select(PUBLIC_PROFILE_COLUMNS).neq('id', myId).eq('discoverable', true).order('id').limit(300);
   if (error) throw error;
   return withPhotos(await withExperience(((data ?? []) as ProfileRow[]).map(rowToPerson)));
+}
+
+export const SEARCH_PAGE = 20;
+
+/**
+ * Name, organization or area search across every member you're allowed to see, anywhere (row level security hides
+ * unverified, hidden, blocked and private people). Every word must match one of those fields. Paged.
+ */
+export async function searchMembers(myId: string, query: string, offset = 0): Promise<{ people: Person[]; more: boolean }> {
+  const terms = nameTerms(query);
+  if (!terms.length) return { people: [], more: false };
+  let q = db().from('profiles').select(PUBLIC_PROFILE_COLUMNS).neq('id', myId).eq('discoverable', true);
+  for (const t of terms) q = q.or(['first_name', 'last_name', 'org', 'area_name'].map((c) => `${c}.ilike.*${t}*`).join(','));
+  const { data, error } = await q.order('first_name').order('last_name').order('id').range(offset, offset + SEARCH_PAGE); // one extra row says whether there's more
+  if (error) throw error;
+  const rows = (data ?? []) as ProfileRow[];
+  return { people: await withPhotos(await withExperience(rows.slice(0, SEARCH_PAGE).map(rowToPerson))), more: rows.length > SEARCH_PAGE };
 }
 
 /**
@@ -378,7 +398,12 @@ export async function sendRemoteRequest(toUser: string, message: string): Promis
 
 export async function setRemoteRequestStatus(id: string, status: Exclude<RequestStatus, 'requested'>): Promise<void> {
   const { error } = await db().from('connection_requests').update({ status }).eq('id', id);
-  if (error) throw error;
+  if (error) throw refused(error, status === 'accepted' ? 'This request can’t be accepted right now.' : 'This request can’t be changed any more.');
+}
+
+/** The database refused it (permissions or a rule): say so in words, since retrying the same thing won't help. */
+function refused(error: { code?: string; message?: string }, words: string): Error {
+  return error.code === '42501' || error.code === 'P0001' ? new Error(words) : dbError(error);
 }
 
 export async function fetchMessages(requestIds: string[]): Promise<RemoteMessage[]> {
@@ -391,7 +416,7 @@ export async function fetchMessages(requestIds: string[]): Promise<RemoteMessage
 export async function sendRemoteMessage(requestId: string, body: string): Promise<void> {
   assertClean(body);
   const { error } = await db().from('messages').insert({ request_id: requestId, body: body.slice(0, 2000) });
-  if (error) throw dbError(error);
+  if (error) throw error.message?.includes('content_blocked') ? dbError(error) : refused(error, 'Connected didn’t accept this message. This chat may no longer be open to new messages.');
 }
 
 export async function blockRemote(personId: string): Promise<void> {

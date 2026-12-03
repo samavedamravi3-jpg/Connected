@@ -45,7 +45,7 @@ export default function PrivacyData() {
             <Button
               label="Clear data on this phone"
               variant="danger"
-              onPress={() => Alert.alert('Clear this phone?', 'This removes your demo profile and settings from this phone.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: async () => { await app.reset(); router.replace('/onboarding'); } }])}
+              onPress={() => Alert.alert('Clear this phone?', 'This removes your profile and settings from this phone.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: async () => { await app.reset(); router.replace('/onboarding'); } }])}
             />
           )}
         </Section>

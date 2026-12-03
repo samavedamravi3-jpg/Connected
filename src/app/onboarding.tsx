@@ -586,14 +586,14 @@ function Done() {
             <View key={p.id} style={styles.matchRow}>
               <Avatar name={p.name} uri={p.photo} size={52} />
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={styles.matchName}>{p.name}</Text>
+                <Text style={styles.matchName}>{p.name}{p.isDemo ? ' · Demo' : ''}</Text>
                 <Text style={T.small} numberOfLines={1}>{p.role} · {p.areaName}</Text>
                 {reason ? <Text style={[T.small, { color: C.accent, fontWeight: '600' }]}>{reason}</Text> : null}
               </View>
             </View>
           );
         })}
-        <Text style={T.small}>These are demo profiles. You&apos;ll see everyone on the map, best matches first.</Text>
+        <Text style={T.small}>{top?.some((p) => p.isDemo) ? 'Profiles marked here are demo samples, not real members. ' : ''}You&apos;ll see people on the map, best matches first.</Text>
         <Button label="Open the map" icon="map-outline" onPress={() => router.replace('/')} />
       </ScrollView>
     </View>

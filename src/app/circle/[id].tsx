@@ -9,6 +9,7 @@ import { Avatar, Button } from '@/components/ui';
 import { buildDemoCircles } from '@/data/circles';
 import { venueById } from '@/data/options';
 import { dataSource } from '@/data/source';
+import { DEMO_ALLOWED } from '@/lib/appConfig';
 import { fullName } from '@/lib/match';
 import { dayLabel, fmtTime } from '@/lib/time';
 import { useApp } from '@/state/AppState';
@@ -18,7 +19,7 @@ export default function CircleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const app = useApp();
   const insets = useSafeAreaInsets();
-  const [circles] = useState(() => buildDemoCircles(Date.now()));
+  const [circles] = useState(() => (DEMO_ALLOWED ? buildDemoCircles(Date.now()) : []));
   const c = circles.find((x) => x.id === id);
   if (!c) return <Text style={[T.body, { padding: S.lg }]}>This circle isn’t available.</Text>;
 

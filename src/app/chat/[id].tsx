@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOutDown, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -14,6 +15,7 @@ import { allowed } from '@/lib/guard';
 import { ASSIST_KINDS, chatAssist, type AssistKind, type AssistResult } from '@/lib/chatAssist';
 import { firstName } from '@/lib/match';
 import { fmtTime } from '@/lib/time';
+import { useKeyboardOpen } from '@/lib/useKeyboardOpen';
 import { useApp } from '@/state/AppState';
 import { C, R, S, T } from '@/theme';
 
@@ -21,6 +23,8 @@ export default function Chat() {
   const { id, draft } = useLocalSearchParams<{ id: string; draft?: string }>();
   const app = useApp();
   const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
+  const keyboardOpen = useKeyboardOpen();
   const [text, setText] = useState(draft ?? '');
   const [picking, setPicking] = useState(false);
   const [sending, setSending] = useState(false);
@@ -53,9 +57,9 @@ export default function Chat() {
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
-    if (!(await allowed('Your message', body))) return;
     setSending(true);
     try {
+      if (!(await allowed('Your message', body))) return;
       await app.sendMessage(id, body);
       setText('');
       setResult(null);
@@ -80,7 +84,7 @@ export default function Chat() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior="padding" keyboardVerticalOffset={headerHeight}>
       {/* The person in the header opens their full profile. */}
       <Stack.Screen
         options={{
@@ -132,7 +136,7 @@ export default function Chat() {
         }}
       />
       {canWrite ? (
-        <View style={[styles.composerWrap, { paddingBottom: insets.bottom + S.sm }]}>
+        <View style={[styles.composerWrap, { paddingBottom: (keyboardOpen ? 0 : insets.bottom) + S.sm }]}>
           {showAssist ? (
             <Animated.View entering={reduced ? undefined : FadeInDown.duration(220)} exiting={reduced ? undefined : FadeOutDown.duration(160)} style={styles.assist}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: S.sm, paddingHorizontal: S.md }}>

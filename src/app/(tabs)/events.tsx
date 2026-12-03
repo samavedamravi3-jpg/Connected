@@ -61,7 +61,7 @@ export default function Events() {
   const failed = failedFor === withDemo;
   // Pages are plain text tabs; category, date range, distance and demo live in one Filters sheet.
   const insets = useSafeAreaInsets();
-  const [circles] = useState(() => buildDemoCircles(Date.now()));
+  const [circles] = useState(() => (DEMO_ALLOWED ? buildDemoCircles(Date.now()) : [])); // sample tables, demo builds only
   const [page, setPage] = useState<Page>('foryou');
   const [catSel, setCat] = useState<Cat>('all');
   const [whenSel, setWhen] = useState<When>('any');
@@ -161,7 +161,7 @@ export default function Events() {
             tabs={[
               { id: 'foryou', label: 'For you', count: upcoming },
               { id: 'week', label: 'This week', count: (all ?? []).filter((e) => e.end > app.now && e.start <= app.now + 7 * 864e5 && !eventHidden(e) && (e.isDemo || !locked)).length },
-              { id: 'circles', label: 'Circles', count: circles.length },
+              ...(DEMO_ALLOWED ? [{ id: 'circles' as const, label: 'Circles', count: circles.length }] : []),
               { id: 'saved', label: 'Saved', count: app.savedEvents.length },
             ]}
             value={page}
@@ -290,13 +290,13 @@ export default function Events() {
               <Text style={styles.sheetLabel}>Distance (in-person events)</Text>
               <Segmented label="Distance" options={MILES.map((m) => ({ id: m, label: `${m} mi` }))} value={maxMi} onChange={setMaxMi} />
             </View>
-            <View style={styles.sheetSwitch}>
+            {DEMO_ALLOWED ? <View style={styles.sheetSwitch}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={T.label}>Include demo events</Text>
                 <Text style={T.small}>Sample events for exploring. Always labeled Demo.</Text>
               </View>
               <Switch value={withDemo} onValueChange={setDemo} trackColor={{ true: C.accent, false: C.line2 }} accessibilityLabel="Include demo events" />
-            </View>
+            </View> : null}
           </ScrollView>
           <View style={{ flexDirection: 'row', gap: S.sm }}>
             <Button label="Reset" variant="secondary" onPress={() => { setCat('all'); setWhen('any'); setMaxMi(25); setDemo(false); }} style={{ flex: 1 }} />

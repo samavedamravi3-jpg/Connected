@@ -1,14 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui';
 import { dataSource } from '@/data/source';
 import type { Person } from '@/data/types';
 import { builtInReply, type AssistantAction, type AssistantContext, type AssistantMsg } from '@/lib/assistant';
+import { closeToMap } from '@/lib/closeScreen';
 import { allowedNow } from '@/lib/guard';
+import { noPeople, peopleAccess } from '@/lib/discovery';
 import { firstName, matchStrength } from '@/lib/match';
+import { useKeyboardOpen } from '@/lib/useKeyboardOpen';
 import { useApp } from '@/state/AppState';
 import { C, R, S, T } from '@/theme';
 
@@ -22,59 +25,79 @@ export default function AssistantScreen() {
   const app = useApp();
   const insets = useSafeAreaInsets();
   const list = useRef<FlatList<AssistantMsg>>(null);
-  const [people, setPeople] = useState<Person[]>([]);
+  const who = app.session?.userId ?? '';
+  const [loaded, setLoaded] = useState<{ who: string; people: Person[]; failed: boolean } | null>(null);
+  // Another account's answer is never used.
+  const mine = loaded?.who === who ? loaded : null;
+  const people = useMemo(() => mine?.people ?? [], [mine]);
+  const load = !mine ? 'loading' : mine.failed ? 'failed' : 'ok';
   const [text, setText] = useState('');
-  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  const keyboardOpen = useKeyboardOpen();
   const [msgs, setMsgs] = useState<AssistantMsg[]>([]);
   const nextId = useRef(0);
+  // Bumped after a failed load, so the next question tries again.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    // App help still works if nearby profiles cannot be loaded.
-    dataSource.listPeople().then((ps) => alive && setPeople(ps)).catch(() => {});
+    // App help still works if members cannot be loaded; recommendations then say so.
+    dataSource.listPeople().then(
+      (ps) => { if (alive) setLoaded({ who, people: ps, failed: false }); },
+      () => { if (alive) setLoaded({ who, people: [], failed: true }); },
+    );
     return () => { alive = false; };
-  }, []);
-
-  useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardOpen(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardOpen(false));
-    return () => { show.remove(); hide.remove(); };
-  }, []);
+  }, [who, app.idStatus, app.showDemo, attempt]);
 
   const visiblePeople = people.filter((p) => !app.blocked.includes(p.id) && !app.muted.includes(p.id));
-  const ctx: AssistantContext = { prefs: app.prefs, profile: app.profile, people: visiblePeople, requests: app.requests, blocked: [...app.blocked, ...app.muted] };
+  const ctx: AssistantContext = { prefs: app.prefs, profile: app.profile, people: visiblePeople, requests: app.requests, blocked: [...app.blocked, ...app.muted],
+    none: load === 'loading'
+      ? { title: 'Still loading members', detail: 'Ask again in a moment.' }
+      : noPeople(peopleAccess({ signedIn: !!app.session, onboarded: app.onboarded, verified: app.idStatus === 'verified' }), load === 'failed') };
 
   const send = (raw: string) => {
     const q = raw.trim();
     if (!q || !allowedNow('Your question', q)) return;
     // This assistant stays on-device, including its input check, regardless of AI consent.
     const reply = builtInReply(q, ctx);
+    if (load === 'failed') setAttempt((n) => n + 1);
     const userMsg: AssistantMsg = { id: `u${nextId.current++}`, role: 'user', text: q };
     setMsgs((history) => [...history, userMsg, reply]);
     setText('');
   };
 
+  const scrollToLatest = () => setTimeout(() => list.current?.scrollToEnd({ animated: true }), 80);
   useEffect(() => {
-    const t = setTimeout(() => list.current?.scrollToEnd({ animated: true }), 80);
+    const t = scrollToLatest();
     return () => clearTimeout(t);
-  }, [msgs.length, keyboardOpen]);
+  }, [msgs.length]);
+  // Only when the keyboard opens: dragging up through history closes it, and that must not jump back down.
+  useEffect(() => {
+    if (!keyboardOpen) return;
+    const t = scrollToLatest();
+    return () => clearTimeout(t);
+  }, [keyboardOpen]);
 
   const go = (a: AssistantAction) => {
     if (a.href.startsWith('/(tabs)')) router.dismissTo(a.href as '/(tabs)/inbox');
     else router.push({ pathname: a.href, params: a.params } as never);
   };
 
+  const close = () => {
+    Keyboard.dismiss();
+    closeToMap(router);
+  };
+
   const last = msgs[msgs.length - 1];
   const showSuggestions = !keyboardOpen && !text.trim();
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[styles.header, { paddingTop: Platform.OS === 'android' ? insets.top + S.sm : S.md }]}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior="padding">
+      <View style={[styles.header, { paddingTop: insets.top + S.sm }]}>
         <View style={{ flex: 1 }}>
-          <Text style={T.h2} accessibilityRole="header">Connected assistant</Text>
-          <Text style={T.small}>Built-in assistant</Text>
+          <Text style={T.h2} accessibilityRole="header" maxFontSizeMultiplier={1.6}>Connected assistant</Text>
+          <Text style={T.small} maxFontSizeMultiplier={1.6}>Built-in assistant</Text>
         </View>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Close assistant" hitSlop={8} style={styles.close}>
+        <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close assistant" hitSlop={8} style={styles.close}>
           <Ionicons name="close" size={22} color={C.ink} />
         </Pressable>
       </View>
@@ -121,7 +144,7 @@ export default function AssistantScreen() {
                     >
                       <Avatar name={p.name} uri={p.photo} size={42} ring={matchStrength(p, app.prefs) === 'strong'} />
                       <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.cardName} numberOfLines={1}>{p.name}</Text>
+                        <Text style={styles.cardName} numberOfLines={1}>{p.name}{p.isDemo ? ' · Demo' : ''}</Text>
                         <Text style={T.small} numberOfLines={1}>{p.role} · {p.areaName}</Text>
                       </View>
                       <Ionicons name="chevron-forward" size={20} color={C.ink3} />
@@ -163,6 +186,7 @@ export default function AssistantScreen() {
           placeholderTextColor={C.ink3}
           style={styles.input}
           multiline
+          maxFontSizeMultiplier={2}
           onSubmitEditing={() => send(text)}
           accessibilityLabel="Message the assistant"
         />

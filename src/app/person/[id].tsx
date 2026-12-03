@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { Alert, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { MeetSpots } from '@/components/MeetSpots';
@@ -102,7 +102,8 @@ export default function PersonScreen() {
   const useSpot = (s: MeetSpot) => {
     const line = `Would you be up for meeting at ${s.name}${s.area ? ` in ${s.area}` : ''}?`;
     if (req?.status === 'accepted') {
-      router.push({ pathname: '/chat/[id]', params: { id: req.id, draft: line } });
+      // replace, not push: a chat pushed from this sheet stays inside it, where the keyboard covers the message box.
+      router.replace({ pathname: '/chat/[id]', params: { id: req.id, draft: line } });
       return;
     }
     setMsg((m) => `${m.trim()} ${line}`.slice(0, 500));
@@ -244,7 +245,7 @@ export default function PersonScreen() {
                 demo={!req.remote}
                 onCancel={() => app.cancelRequest(req.id).catch((e) => Alert.alert('Couldn’t cancel', e instanceof Error ? e.message : 'Try again.'))}
                 onSim={(st) => app.simulateReply(req.id, st)}
-                onOpenChat={() => router.push({ pathname: '/chat/[id]', params: { id: req.id } })}
+                onOpenChat={() => router.replace({ pathname: '/chat/[id]', params: { id: req.id } })}
               />
             )}
           </Card>
@@ -370,7 +371,7 @@ export default function PersonScreen() {
       {!isBlocked ? (
         <View style={[styles.bar, { paddingBottom: insets.bottom + S.sm }]}>
           {req?.status === 'accepted' ? (
-            <Button label={`Message ${first}`} icon="chatbubble-outline" onPress={() => router.push({ pathname: '/chat/[id]', params: { id: req.id } })} style={{ flex: 1 }} />
+            <Button label={`Message ${first}`} icon="chatbubble-outline" onPress={() => router.replace({ pathname: '/chat/[id]', params: { id: req.id } })} style={{ flex: 1 }} />
           ) : incoming ? (
             <Button label={`Reply to ${first}`} icon="mail-unread-outline" onPress={() => scroll.current?.scrollTo({ y: 0, animated: true })} style={{ flex: 1 }} />
           ) : req?.status === 'requested' ? (
@@ -383,12 +384,12 @@ export default function PersonScreen() {
 
       {/* Compose sheet */}
       <Modal visible={composeOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setComposeOpen(false)}>
-        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={{ flex: 1, backgroundColor: C.bg }}>
           <View style={[styles.sheetHead, { paddingTop: Platform.OS === 'android' ? insets.top + S.sm : S.lg }]}>
             <Text style={T.h2}>Message to {first}</Text>
             <IconButton icon="close" label="Close" onPress={() => setComposeOpen(false)} />
           </View>
-          <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.md }} keyboardShouldPersistTaps="handled">
+          <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: S.lg, gap: S.md }} keyboardShouldPersistTaps="handled">
             <Segmented label="Message style" options={TONES} value={tone} onChange={changeTone} />
             <TextInput value={msg} onChangeText={(t) => { setMsg(t.slice(0, 500)); setEdited(true); }} multiline style={styles.msg} accessibilityLabel={`Message to ${first}`} />
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -404,7 +405,7 @@ export default function PersonScreen() {
             {showIdeas ? p.questions.map((q) => <Text key={q} style={[T.body, { fontSize: 15 }]}>“{q}”</Text>) : null}
             <Text style={T.small}>Nothing is sent until you tap Send.</Text>
           </ScrollView>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Where to meet sheet */}

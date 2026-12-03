@@ -60,7 +60,9 @@ export default function RootLayout() {
             <Stack.Screen name="legal/[doc]" options={{ title: 'Policy' }} />
             <Stack.Screen name="privacy" options={{ title: 'Privacy & data' }} />
             <Stack.Screen name="delete-account" options={{ title: 'Delete my account', presentation: 'modal' }} />
-            <Stack.Screen name="assistant" options={{ headerShown: false, presentation: 'modal' }} />
+            {/* An ordinary full screen: a page sheet hides the message box behind the keyboard, and a fullScreenModal can
+                hang on dismiss (react-native-screens #3648). This also keeps the swipe-back gesture. */}
+            <Stack.Screen name="assistant" options={{ headerShown: false }} />
           </Stack>
           <NotificationRouting />
           {introDone ? null : <Intro onDone={() => setIntroDone(true)} />}
