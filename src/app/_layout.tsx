@@ -62,6 +62,7 @@ export default function RootLayout() {
             <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="settings/[section]" options={{ title: '' }} />
             <Stack.Screen name="circle/[id]" options={{ title: '', headerShadowVisible: false }} />
+            <Stack.Screen name="town/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="search" options={{ headerShown: false }} />
             <Stack.Screen name="auth" options={{ headerShown: false }} />
             <Stack.Screen name="verify" options={{ title: 'Get verified', presentation: 'modal' }} />

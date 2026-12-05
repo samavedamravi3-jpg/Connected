@@ -10,6 +10,8 @@ import { FeatureLock, useFeatureLocked } from '@/components/FeatureLock';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { buildDemoCircles, circleTint } from '@/data/circles';
 import { TextTabs } from '@/components/TextTabs';
+import { TownsHub } from '@/components/TownCard';
+import { TOWNS, nearCharlotte, townOf } from '@/data/towns';
 import { Button, IconButton, Segmented } from '@/components/ui';
 import { EVENT_STYLE } from '@/data/eventVisuals';
 import { PlacePicker } from '@/components/PlacePicker';
@@ -17,6 +19,7 @@ import { venueById } from '@/data/options';
 import { dataSource, type EventsResult } from '@/data/source';
 import type { CommunityEvent, EventCategory } from '@/data/types';
 import { eventsView } from '@/lib/eventsView';
+import { isProfessional } from '@/lib/eventMatch';
 import { distanceMi } from '@/lib/geo';
 import { dayLabel, fmtTime } from '@/lib/time';
 import { useApp } from '@/state/AppState';
@@ -25,7 +28,7 @@ import { warn } from '@/lib/log';
 import { DEMO_ALLOWED } from '@/lib/appConfig';
 
 type When = 'any' | 'week' | 'month';
-type Page = 'foryou' | 'week' | 'circles' | 'saved';
+type Page = 'towns' | 'circles' | 'saved';
 type Cat = 'all' | EventCategory | 'saved';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 type Ev = CommunityEvent & { mi: number };
@@ -64,13 +67,13 @@ export default function Events() {
   const insets = useSafeAreaInsets();
   const [circles] = useState(() => (DEMO_ALLOWED ? buildDemoCircles(Date.now()) : [])); // sample tables, demo builds only
   const circlesLocked = useFeatureLocked();
-  const [page, setPage] = useState<Page>('foryou');
+  const [page, setPage] = useState<Page>('towns');
   const [catSel, setCat] = useState<Cat>('all');
   const [whenSel, setWhen] = useState<When>('any');
   const [maxMi, setMaxMi] = useState(25);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const cat: Cat = page === 'saved' ? 'saved' : catSel;
-  const when: When = page === 'week' ? 'week' : whenSel;
+  const when: When = whenSel;
   const filterCount = Number(catSel !== 'all') + Number(whenSel !== 'any') + Number(maxMi !== 25) + Number(withDemo);
 
   // Only the newest request may land: a superseded one (demo toggled, pulled again) or one finishing after unmount is
@@ -129,7 +132,7 @@ export default function Events() {
     const now = app.now;
     const limit = when === 'week' ? now + 7 * 864e5 : when === 'month' ? now + 31 * 864e5 : Infinity;
     return all
-      .filter((e) => e.end > now && !eventHidden(e) && (e.isDemo || !locked))
+      .filter((e) => e.end > now && !eventHidden(e) && (e.isDemo || !locked) && isProfessional(e))
       .map((e) => ({ ...e, mi: e.online || e.coordKnown === false || !origin ? 0 : distanceMi(origin, e.coord) }))
       .filter((e) => (cat === 'all' || cat === 'saved' || e.category === cat) && (cat !== 'saved' || app.savedEvents.includes(e.id)))
       .filter((e) => e.start <= limit && e.mi <= maxMi)
@@ -146,10 +149,20 @@ export default function Events() {
   const lockedOut = locked && !withDemo;
   // One featured event (the soonest with a real photo, else the soonest), a few curated picks for this week,
   // then everything else as compact rows. Hierarchy comes from layout, not from more decoration.
-  const featured = page !== 'foryou' ? null : (list.find((e) => !!e.image && e.start <= app.now + 14 * 864e5) ?? list[0] ?? null);
+  const featured = page !== 'towns' ? null : (list.find((e) => !!e.image && e.start <= app.now + 14 * 864e5) ?? list[0] ?? null);
   const rest = list.filter((e) => e.id !== featured?.id);
-  const picks = page !== 'foryou' ? [] : rest.filter((e) => e.start <= app.now + 7 * 864e5).slice(0, 3);
+  const picks = page !== 'towns' ? [] : rest.filter((e) => e.start <= app.now + 7 * 864e5).slice(0, 3);
   const later = rest.filter((e) => !picks.includes(e));
+  // Town hubs (Charlotte area): every upcoming event you can see, grouped by town. Filters apply inside each town.
+  const hubs = useMemo(() => {
+    if (!all || !nearCharlotte(origin) || page !== 'towns') return null;
+    const by = new Map<string, CommunityEvent[]>();
+    for (const e of list) {
+      const t = townOf(e);
+      if (t) by.set(t, [...(by.get(t) ?? []), e]);
+    }
+    return TOWNS.map((t) => ({ town: t, events: by.get(t.id) ?? [] }));
+  }, [all, origin, list, page]);
 
   return (
     <ScrollView
@@ -161,8 +174,7 @@ export default function Events() {
         <View style={{ flex: 1 }}>
           <TextTabs
             tabs={[
-              { id: 'foryou', label: 'For you', count: upcoming },
-              { id: 'week', label: 'This week', count: (all ?? []).filter((e) => e.end > app.now && e.start <= app.now + 7 * 864e5 && !eventHidden(e) && (e.isDemo || !locked)).length },
+              { id: 'towns', label: nearCharlotte(origin) ? 'Towns' : 'Events', count: upcoming },
               { id: 'circles' as const, label: 'Circles', count: circles.length },
               { id: 'saved', label: 'Saved', count: app.savedEvents.length },
             ]}
@@ -180,6 +192,8 @@ export default function Events() {
           ? 'Live events unlock after verification'
           : !all
             ? failed ? 'Couldn’t load events. Pull down to retry.' : origin ? `Finding events near ${areaLabel}…` : 'Choose your area to see events'
+            : hubs
+              ? `${list.length} events across ${hubs.filter((h) => h.events.length).length} towns${withDemo ? ' · includes demo' : ''}`
             : res && res.liveCount && !locked
               ? `${list.length} events · from listed sources · updated ${fmtTime(res.fetchedAt)}`
               : `${list.length} events${withDemo ? ' · includes demo events' : ''}`}
@@ -192,6 +206,7 @@ export default function Events() {
       <PlacePicker visible={pickerOpen} onClose={() => setPickerOpen(false)} onPick={(c, name) => { setPickerOpen(false); app.setHere({ coord: c, label: name, isGps: false }); }} />
 
       <MemberLock what="events" style={{ paddingHorizontal: S.lg }} />
+
 
       {page === 'circles' && circlesLocked ? (
         <FeatureLock icon="people-circle-outline" title="Circles" blurb="Small tables of 3 to 5 people around one topic, at a public place, like “First internship coffee · 2 seats open.”" />
@@ -258,6 +273,8 @@ export default function Events() {
             </View>
           ) : null}
         </View>
+      ) : hubs ? (
+        <TownsHub hubs={hubs} here={origin} onOpen={(id) => router.push({ pathname: '/town/[id]', params: { id, cat: catSel, when: whenSel } })} />
       ) : view === 'loading' ? (
         <ActivityIndicator color={C.accent} style={{ marginTop: S.xl }} accessibilityLabel="Loading events" />
       ) : view === 'error' ? (

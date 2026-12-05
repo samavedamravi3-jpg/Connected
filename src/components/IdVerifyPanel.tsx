@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Linking, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Pressable, Share, Text, View } from 'react-native';
 import { Button, Note, Tag, type IconName } from '@/components/ui';
 import { idErrorMessage, serviceMessage, startFailure, stillCapturing, type ConsentGate, type IdService } from '@/lib/idStatus';
 import { fetchIdAttempt, idServiceStatus, IdStartError, isProfileNotReadyError, startIdVerification } from '@/lib/idVerification';
@@ -178,6 +178,14 @@ function AccountIdVerifyPanel({ onDone, onSignIn, onEditProfile }: IdVerifyPanel
         <View accessibilityRole="alert">
           <Note tone="warn" icon={service.kind === 'network' ? 'cloud-offline-outline' : 'construct-outline'}>{serviceMessage(service.kind, CONTACT_LINE)}</Note>
         </View>
+        {(service.kind === 'pilot_restricted' || service.kind === 'unavailable' || service.kind === 'live_disabled') && uid ? (
+          <View style={{ gap: S.xs }}>
+            <Text style={T.label}>Your account ID</Text>
+            <Text selectable style={[T.small, { fontFamily: 'monospace', color: C.ink }]}>{uid}</Text>
+            <Text style={T.small}>Send this to the Connected team so they can turn on ID checks for your account.</Text>
+            <Button label="Send my account ID" icon="share-outline" variant="secondary" small onPress={() => void Share.share({ message: `Please add my Connected account to the ID check list: ${uid}` }).catch(() => {})} />
+          </View>
+        ) : null}
         {service.kind === 'sign_in' ? <Button label="Sign in again" icon="log-in-outline" onPress={onSignIn ?? (() => router.push('/auth'))} /> : null}
         <Button label="Check again" icon="refresh" variant="secondary" onPress={loadMode} />
       </View>
